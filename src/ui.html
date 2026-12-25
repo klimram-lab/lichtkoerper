@@ -42,6 +42,7 @@ textarea{width:100%;font:16px/1.4 system-ui,sans-serif;background:#0006;color:va
 #pasteBox{margin-bottom:10px}#pasteInfo{display:block;margin:4px 0 6px}#pasteGo{width:100%;background:var(--acc);color:#20130a;border-color:var(--acc)}#pasteGo:disabled{opacity:.4}
 button:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 #about{margin:auto;width:min(620px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;background:#1a120c;color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:22px 22px 18px;cursor:auto}
+#del{margin:auto;width:min(320px,calc(100vw - 32px));background:#1a120c;color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:18px;cursor:auto}#del::backdrop{background:#000a}#del .acts{display:flex;gap:10px;margin-top:16px}
 #about::backdrop{background:#000a}#about h2{font-size:26px;line-height:1.15;margin-bottom:10px;font-weight:600}#about h3{font-size:15px;color:var(--acc);margin:18px 0 4px}#about p,#about li{margin-bottom:6px;max-width:64ch}#about ul{padding-left:18px}#about a{color:var(--acc);overflow-wrap:anywhere}
 #about .acts{margin:18px 0 0}.btn{flex:1 1 auto;min-height:40px;padding:8px 10px;font-size:13px;text-align:center;border:1px solid var(--line);border-radius:10px;text-decoration:none}#about details{margin-top:12px}#about summary{cursor:pointer;color:var(--acc);padding:6px 0}#about details p{font-size:12px;color:var(--mut)}
 #toast{position:fixed;left:50%;top:64px;transform:translateX(-50%);background:var(--pane);border-radius:10px;padding:8px 14px;opacity:0;transition:opacity .3s;pointer-events:none;width:max-content;max-width:90vw}
@@ -62,7 +63,7 @@ header,nav,#reset,#fs{transition:opacity .5s,visibility 0s}
 <canvas id="cv"></canvas>
 <header><div id="name"></div><div id="counts"></div></header>
 <div id="ring" hidden><i></i><div><b id="ringT"></b><br><span id="ringH"></span></div></div>
-<div id="hud" hidden>Ziehen: umsehen · rechte Maustaste: Rotation · zwei Finger auf/zu: Tempo, drehen: Drall · Tippen: aufwachen · am Rand: Menü</div>
+<div id="hud" hidden>Ziehen: umsehen · rechte Maustaste: Rotation · zwei Finger auf/zu: Tempo, drehen: Drall, auflegen: Halt · Tippen: aufwachen · am Rand: Menü</div>
 <canvas id="fade"></canvas>
 <button id="reset" aria-label="Neustart">↻ Neustart</button>
 <button id="fs">⛶ Vollbild</button>
@@ -137,6 +138,7 @@ header,nav,#reset,#fs{transition:opacity .5s,visibility 0s}
 </section>
 
 
+<dialog id="del" aria-labelledby="delT"><p id="delT"></p><div class="acts"><button class="btn" id="delNo" autofocus>Behalten</button><button class="btn" id="delYes">Löschen</button></div></dialog>
 <dialog id="about" aria-labelledby="aboutT">
  <h2 id="aboutT">Lichtkörper</h2>
  <p>Stell dir einen Körper aus Spiegeln vor. An seinen Kanten sitzen Lichtlinien, und jede Fläche wirft sie an die nächste weiter. Von außen ist es ein stilles Objekt im Raum. Von innen hört es nicht auf.</p>
@@ -144,6 +146,7 @@ header,nav,#reset,#fs{transition:opacity .5s,visibility 0s}
  <h3>So kommst du hinein</h3>
  <ul><li><b>Ziehen</b> bewegt dich um den Körper, <b>Mausrad oder zwei Finger</b> bringen dich näher.</li>
  <li><b>Tippe auf den Körper</b>, dann in den Kreis: Du tauchst ein. Noch ein Tippen weckt dich wieder auf.</li>
+ <li>Im Körper: <b>Zwei Finger auf oder zu</b> ändern das Tempo, <b>zwei Finger drehen</b> dreht das Bild. Zwei Finger auflegen hält die Drehung an.</li>
  <li>Nach ein paar Sekunden bleibt nur das Bild. <b>Tippe ganz oben oder ganz unten</b>, dann kommen Menü und Knöpfe zurück, auch mitten im Flug.</li>
  <li>Unter <b>Körper, Licht und Raum</b> stellst du alles ein. Gefällt dir etwas, speichere es oder schick es mit „Preset teilen“ weiter.</li></ul>
  <h3>Frei zum Weiterdenken</h3>

@@ -39,22 +39,45 @@ function release(t){
  if(!last||t-last[0]>80||!part.length)return;
  const span=Math.max(.05,(t-part[0][0]+16)/1000),v=[part.reduce((s,q)=>s+q[1],0)/span,part.reduce((s,q)=>s+q[2],0)/span];
  if(Math.hypot(...v)>GLIDE.min){glide=v;glideIn=!!flight}}
+// Zwei Finger im Flug: zuerst wird erkannt, was gemeint ist (Zoomen oder Drehen), dabei bleibt es bis zum Abheben.
+// Auflegen hält eine laufende Drehung an; wird daraus ein Zoomen, läuft sie weiter.
+const TOL={look:24,zoom:14,twist:.16}; // Pixel bzw. Bogenmaß, bevor etwas reagiert
+let multi=false,two=null,start=[0,0];
+function twoStart(){const p=pair();pinch=p.d;midY=p.m;twist=p.w;moved=99;multi=true;
+ two={d0:p.d,w0:p.w,mode:null,spin:flight?flight.spin:0,trace:[]};if(flight){flight.spin=0;dirty=true}}
+function roll(w){const F=flight,r=F.r,u=F.u;F.r=V3.add(V3.mul(r,Math.cos(w)),V3.mul(u,Math.sin(w)));F.u=V3.add(V3.mul(u,Math.cos(w)),V3.mul(r,-Math.sin(w)));dirty=true}
+const turnAngle=(a,b)=>Math.atan2(Math.sin(a-b),Math.cos(a-b));
+function twoMove(t){const q=pair();
+ if(!two.mode){const radial=Math.abs(q.d-two.d0),angle=Math.abs(turnAngle(q.w,two.w0)),arc=angle*two.d0;
+  if(angle>TOL.twist&&arc>radial*1.3){two.mode='turn';twist=q.w;two.trace=[[t,0]]}
+  else if(radial>TOL.zoom&&radial>=arc*.8){two.mode='zoom';pinch=two.d0;flight.spin=two.spin}
+  else return}
+ if(two.mode==='zoom')throttle(Math.log((q.d||1)/(pinch||1))*2.2,0);
+ else{const dw=turnAngle(q.w,twist);roll(dw);two.trace.push([t,dw]);if(two.trace.length>40)two.trace.shift()}
+ pinch=q.d;twist=q.w}
+// Abheben nach dem Drehen: mit dem Schwung der Finger weiterdrehen; kurz stillhalten heißt Halt
+function twoEnd(t){if(two&&two.mode==='turn'&&flight){const last=two.trace[two.trace.length-1],part=two.trace.filter(q=>t-q[0]<=140);
+  let v=0;if(part.length&&t-last[0]<100)v=part.reduce((s,q)=>s+q[1],0)/Math.max(.08,(t-part[0][0]+16)/1000);
+  flight.spin=Math.abs(v)<.25?0:clamp(v,-5,5);dirty=true}
+ two=null}
 cv.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'&&e.button!==0)return;cv.setPointerCapture(e.pointerId);ptr.set(e.pointerId,[e.clientX,e.clientY]);
  // ein Klick fängt den Schwung nur ab, ohne gleich aufzuwachen
  caught=Math.hypot(...glide)>12;stopSwing();
- if(ptr.size===1){moved=0;downAt=e.timeStamp}if(ptr.size===2){const p=pair();pinch=p.d;midY=p.m;twist=p.w;moved=99}});
+ if(ptr.size===1){moved=0;multi=false;two=null;start=[e.clientX,e.clientY];downAt=e.timeStamp}if(ptr.size===2)twoStart()});
 cv.addEventListener('pointermove',e=>{const p=ptr.get(e.pointerId);if(!p)return;const dx=e.clientX-p[0],dy=e.clientY-p[1];
  ptr.set(e.pointerId,[e.clientX,e.clientY]);moved+=Math.abs(dx)+Math.abs(dy);
- if(ptr.size===1&&moved>8){
+ // Nach zwei Fingern schaut der übrig gebliebene nicht um, sonst kippt am Ende die Richtung
+ if(ptr.size===1&&!multi&&moved>8){
+  if(flight&&e.pointerType!=='mouse'&&!trace.length&&!coasting()&&Math.hypot(e.clientX-start[0],e.clientY-start[1])<TOL.look)return;
   if(!flight&&(view>=0||anim))leaveViews();
   glideIn=!!flight;dragRest[0]+=dx;dragRest[1]+=dy;trace.push([e.timeStamp,dx,dy]);if(trace.length>40)trace.shift()}
- else if(ptr.size===2){const q=pair();trace=[];
-  if(flight){let dw=q.w-twist;dw=Math.atan2(Math.sin(dw),Math.cos(dw));throttle(Math.log((q.d||1)/(pinch||1))*2.2,dw*1.6)}
-  else{if(view>=0||anim)leaveViews();zoom(pinch/(q.d||1));S.pitch=clamp(S.pitch+(q.m-midY)*.003,-1,1)}
-  pinch=q.d;midY=q.m;twist=q.w}
+ else if(ptr.size===2&&two){trace=[];
+  if(flight)twoMove(e.timeStamp);
+  else{const q=pair();if(view>=0||anim)leaveViews();zoom(pinch/(q.d||1));S.pitch=clamp(S.pitch+(q.m-midY)*.003,-1,1);pinch=q.d;midY=q.m}}
  dirty=true});
 const up=e=>{if(!ptr.has(e.pointerId))return;
- if(ptr.size===1&&e.type==='pointerup'){if(moved<=8){if(!caught&&e.timeStamp-downAt<600)tap(e.clientX,e.clientY)}else release(e.timeStamp)}
+ if(ptr.size===2)twoEnd(e.timeStamp);
+ if(ptr.size===1&&e.type==='pointerup'&&!multi){if(moved<=8){if(!caught&&e.timeStamp-downAt<600)tap(e.clientX,e.clientY)}else release(e.timeStamp)}
  ptr.delete(e.pointerId)};
 cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
 // Maus: Rad = Tempo bzw. Zoom, Umschalt+Rad = Drall
@@ -126,7 +149,7 @@ let idleT=0;const active=()=>{document.body.classList.remove('idle');clearTimeou
 // Zurück kommen sie nur durch Tippen in die obersten oder untersten rund 2 cm (oder mit der Tabulatortaste).
 const about=$('about');let calmT=0;const hinted={flight:false};
 const EDGE=touchDevice?120:80,atEdge=y=>{const e=Math.min(EDGE,innerHeight*.22);return y<e||y>innerHeight-e};
-function calm(){clearTimeout(calmT);if(openPanel()||about.open)return;document.body.classList.add('calm');
+function calm(){clearTimeout(calmT);if(openPanel()||about.open||$('del').open)return;document.body.classList.add('calm');
  try{if(!localStorage.getItem(STORE+'-rand')){localStorage.setItem(STORE+'-rand','1');toast('Menü: ganz oben oder ganz unten tippen')}}catch(e){}}
 // Dasselbe Tippen, das die Knöpfe zurückholt, darf keinen davon auslösen.
 let shownAt=-1e9;
@@ -157,7 +180,13 @@ function presetUI(){const box=$('presets');box.textContent='';
   if(del){const x=document.createElement('button');x.textContent='✕';x.setAttribute('aria-label',name+' löschen');x.onclick=del;w.appendChild(x)}box.appendChild(w)};
  chip('Werk 1',FACTORY);chip('Werk 2',FACTORY2);chip('Werk 3',FACTORY3);chip('Werk 4',FACTORY4);
  if(before)chip('↶ Vorheriges',before);
- presets.forEach((p,i)=>chip('Preset '+p.nr,p.data,()=>{presets.splice(i,1);storePresets();presetUI()}))}
+ presets.forEach(p=>chip('Preset '+p.nr,p.data,()=>askDelete(p)))}
+// Löschen erst nach Rückfrage, das ✕ sitzt dicht neben dem Namen
+let doomed=null;
+function askDelete(p){doomed=p;$('delT').textContent=`Preset ${p.nr} wirklich löschen?`;$('del').showModal()}
+$('delNo').onclick=()=>$('del').close();
+$('delYes').onclick=()=>{presets=presets.filter(p=>p!==doomed);storePresets();presetUI();$('del').close()};
+$('del').addEventListener('close',()=>{doomed=null;showControls()});
 $('save').onclick=()=>{const nr=presets.reduce((m,p)=>Math.max(m,p.nr),0)+1;
  presets.push({nr,data:JSON.parse(JSON.stringify(snapshot()))});storePresets();presetUI();toast('Als Preset '+nr+' gespeichert')};
 presetUI();
