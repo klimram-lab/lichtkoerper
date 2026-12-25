@@ -99,6 +99,8 @@ header,nav,#reset,#fs{transition:opacity .5s,visibility 0s}
  <label class="row">Kurve Z<input type="range" id="kz" min="-100" max="100" step="1"><output id="kzV"></output></label>
  <div class="step"><button id="straight">Wieder gerade</button></div>
  <label class="row">Tunnel zeigen<select id="mark"><option value="0">Aus</option><option value="1">Nach Seitenzahl färben</option></select><output></output></label>
+ <label class="row">Tunnelwände<select id="wall"><option value="0">Spiegel</option><option value="1">Deckend, grün</option><option value="2">Deckend, Regenbogen</option></select><output></output></label>
+ <label class="row">Farbfolge<input type="range" id="span" min="2" max="64" step="1"><output id="spanV"></output></label>
 </section>
 
 <section class="panel" id="pLight" hidden>
@@ -170,7 +172,7 @@ header,nav,#reset,#fs{transition:opacity .5s,visibility 0s}
  <li><b>Tippe auf den Körper</b>, dann in den Kreis: Du tauchst ein. Noch ein Tippen weckt dich wieder auf.</li>
  <li>Im Körper: <b>Zwei Finger auf oder zu</b> ändern das Tempo, <b>zwei Finger drehen</b> dreht das Bild. Zwei Finger auflegen hält die Drehung an.</li>
  <li>Nach ein paar Sekunden bleibt nur das Bild. <b>Tippe ganz oben oder ganz unten</b>, dann kommen Menü und Knöpfe zurück, auch mitten im Flug.</li>
- <li>Unter <b>Körper</b> kippen die drei Regler <b>Kurve</b> die Spiegel minimal, dann biegen sich die Tunnel. <b>Tunnel zeigen</b> färbt die Flächen mit Gegenfläche: je mehr Seiten, desto satter.</li>
+ <li>Unter <b>Körper</b> kippen die drei Regler <b>Kurve</b> die Spiegel minimal, dann biegen sich die Tunnel. <b>Tunnel zeigen</b> färbt die Flächen mit Gegenfläche: je mehr Seiten, desto satter. <b>Tunnelwände</b> macht alles außer den beiden Endflächen eines Tunnels deckend, auf Wunsch mit Regenbogenfolge in Flugrichtung.</li>
  <li>Unter <b>Körper, Licht und Raum</b> stellst du alles ein. Gefällt dir etwas, speichere es oder schick es mit „Preset teilen“ weiter.</li></ul>
  <h3>Frei zum Weiterdenken</h3>
  <p>Lichtkörper ist Open Source. Nimm die Ideen, verändere sie, bau etwas Eigenes daraus und gib es weiter. Und vor allem: Hab viel Spaß damit!</p>
@@ -1022,13 +1024,18 @@ vec3 ledRoom(){return uColMode==1?mix(vec3(1),hsv(uHue),.7)*.8:vec3(.75,.8,.85);
 // ── 2b: Spiegelinneres (Strahlverfolgung im konvexen Körper) ───────
 const INNER=`
 uniform sampler2D uFace,uEdge,uGuess;
-uniform vec3 uBend; uniform int uMark; uniform float uTint; uniform float uW,uB,uPix,uRefl,uBright,uGlow; uniform int uBounce; uniform float uCut;
+uniform vec3 uBend; uniform int uMark, uWall; uniform vec3 uAxis, uComp; uniform float uOdo, uSpan; uniform float uTint; uniform float uW,uB,uPix,uRefl,uBright,uGlow; uniform int uBounce; uniform float uCut;
 vec4 tx(sampler2D s,int i){return texelFetch(s,ivec2(i&1023,i>>10),0);}
 // Krümmung: Die Flächen bleiben, wo sie sind, nur gespiegelt wird minimal gekippt. Gegenüber liegende
 // Spiegel sind dadurch nicht mehr parallel. Würde der Strahl hinausführen, gilt die gerade Spiegelung.
 vec3 bounceDir(vec3 v,vec3 n){vec3 w=reflect(v,normalize(n+uBend));return dot(w,n)<-1e-4?w:reflect(v,n);}
 // Tunnel: je mehr Seiten die Fläche hat, desto satter die Farbe (0 bei Dreiecken und ohne Gegenfläche)
 vec3 markCol(float s){return mix(vec3(.35),vec3(.0,1.,.55),s);}
+// Deckende Tunnelwände: Nur die beiden Endflächen (quer zur Achse) spiegeln, alles andere ist Wand.
+// s ist der Weg entlang eines Kompasses, der an jedem Spiegel mitgespiegelt wird; daraus die Farbfolge.
+vec3 wallCol(float s,vec3 v,vec3 n,float side){
+ vec3 c=uWall==2?pow(hsv(s/uSpan),vec3(2.2)):markCol(side);
+ return c*(.10+.16*abs(dot(v,n))+.12*max(dot(n,vec3(.33,.79,.52)),0.));}
 int guess(vec3 d){vec3 a=abs(d);int s;vec2 uv;
  if(a.x>=a.y&&a.x>=a.z){s=d.x>0.?0:1;uv=d.yz/a.x;}else if(a.y>=a.z){s=d.y>0.?2:3;uv=d.xz/a.y;}else{s=d.z>0.?4:5;uv=d.xy/a.z;}
  ivec2 p=ivec2(clamp((uv*.5+.5)*64.,0.,63.));return int(texelFetch(uGuess,ivec2(s*64+p.x,p.y),0).r+.5);}
@@ -1075,13 +1082,13 @@ vec3 dashes(vec3 q,int edge,float fp){
  // zwei Wege auf derselben Kante: hell, wo genau einer leuchtet
  return A*(1.-min(max(B.r,max(B.g,B.b)),1.)*.85)+B*(1.-min(max(A.r,max(A.g,A.b)),1.)*.85);}
 vec3 traceInner(vec3 p,vec3 v,float len){
- vec3 col=vec3(0),thr=vec3(1);
+ vec3 col=vec3(0),thr=vec3(1),comp=uComp;float s=uOdo;
  for(int b=0;b<uBounce;b++){
   float pv=dot(p,v);float t=-pv+sqrt(max(pv*pv-dot(p,p)+1.0001,0.));
   vec3 q=p+v*t;int f=walk(q,guess(q));vec4 pl;
   for(int k=0;k<12;k++){pl=tx(uFace,f*2);float den=dot(pl.xyz,v);if(den<=1e-7)break;
    t=(pl.w-dot(pl.xyz,p))/den;q=p+v*t;int g=walk(q,f);if(g==f)break;f=g;}
-  pl=tx(uFace,f*2);len+=t;
+  pl=tx(uFace,f*2);len+=t;s+=dot(q-p,comp);
   int edge;float e=edgeDist(q,f,edge);float fp=len*uPix/max(abs(dot(v,pl.xyz)),.25);
   float we=max(uW,fp*.55),part=uW/we;
   float cov=clamp((we-e)/max(fp,1e-6)+.5,0.,1.);
@@ -1089,10 +1096,11 @@ vec3 traceInner(vec3 p,vec3 v,float len){
   float mk=uMark>0?tx(uFace,f*2+1).z:0.;
   if(mk>0.){lc=mix(lc,markCol(mk)*max(lc.r,max(lc.g,lc.b))*1.3,mk);col+=thr*markCol(mk)*mk*.022;}
   col+=thr*lc*uBright*(cov*part+uGlow*.16*exp(-e/(uW*3.+.004+max(uGlow-1.,0.)*.011)));
+  if(uWall>0&&abs(dot(pl.xyz,uAxis))<.99){col+=sqrt(thr)*wallCol(s,v,pl.xyz,tx(uFace,f*2+1).z)*(1.-cov*part);break;}
   // Verlust je Spiegelung, leicht grünlich-kühl (Glas + Metallschicht)
   thr*=(1.-cov*part)*uRefl*mix(vec3(.91,.985,.975),uTint>0.?vec3(1.,.90,.70):vec3(.70,.90,1.),abs(uTint));
   if(max(thr.r,max(thr.g,thr.b))<uCut)break;
-  v=bounceDir(v,pl.xyz);p=q;}
+  vec3 nv=bounceDir(v,pl.xyz),N=nv-v;if(dot(N,N)>1e-8)comp=reflect(comp,normalize(N));v=nv;p=q;}
  return col;}
 `;
 
@@ -1357,7 +1365,7 @@ const FAM=families(DATA);
 // Werks-Presets. FACTORY ist Werk 1 und liefert auch die Startwerte für neue Besucher.
 const FACTORY2={"v":2,"S":{"fam":"johnson","idx":45,"m":5,"n":1,"size":5.55,"frame":15,"led":2.2416,"bright":6.0504,"glow":237,"refl":83,"az":-1.3459,"dist":13.8,"eye":13.85,"pitch":0.093943,"col":7,"hue":0.55,"dash":1.48,"rule":2,"reach":7,"spiral":32,"speed":0.45,"dir":1,"trail":76,"pal":4,"fmode":3,"fstr":27,"fshift":0,"kick":43,"drift":0,"bpm":0,"brake":0,"room":300,"amb":"wandel","scene":2,"ped":-1,"birds":true,"people":true,"bounce":43,"wave":1,"tint":0},"vol":{"birds":0.15,"stream":0.1,"waves":0.15,"rain":0.35},"hall":2.5};
 const FACTORY3={"S":{"fam":"antiprisma","idx":0,"m":5,"n":1,"size":10,"frame":150,"led":0.05,"bright":78.67255659599972,"glow":47,"refl":89,"az":2.1227013715982257,"dist":15.8,"eye":4.148216219051032,"pitch":0,"col":7,"hue":0.55,"dash":16.692485217612376,"rule":0,"reach":3,"spiral":50,"speed":1.6,"dir":0,"trail":41,"pal":4,"fmode":5,"fstr":46,"fshift":67,"kick":37,"drift":100,"bpm":32,"brake":26,"room":103.07,"amb":"kuehl","scene":4,"ped":5,"birds":true,"people":true,"bounce":37,"wave":0,"tint":-65},"v":2,"vol":{"birds":0.05,"stream":0.6,"waves":0,"rain":0.05},"hall":1.75};
-const FACTORY={v:2,S:{kx:0,ky:0,kz:0,mark:0,fam:'johnson',idx:41,m:5,n:1,size:2.95,frame:40,led:98.53,bright:.687,glow:61,refl:47,az:.997,dist:7.069,eye:1.352,pitch:0,
+const FACTORY={v:2,S:{kx:0,ky:0,kz:0,mark:0,wall:0,span:8,fam:'johnson',idx:41,m:5,n:1,size:2.95,frame:40,led:98.53,bright:.687,glow:61,refl:47,az:.997,dist:7.069,eye:1.352,pitch:0,
  col:3,hue:.55,dash:1.48,rule:1,reach:0,spiral:0,speed:.2,dir:-1,trail:89,pal:4,fmode:8,fstr:100,fshift:15,kick:45,drift:20,bpm:14,brake:60,
  room:300,amb:'wandel',scene:2,ped:-1,birds:false,people:true,bounce:11,wave:1,tint:-100},vol:{birds:.15,stream:.1,waves:.15,rain:.35},hall:2.5};
 const FACTORY4={"v":2,"S":{"fam":"johnson","idx":91,"m":5,"n":1,"size":10,"frame":150,"led":9.9,"bright":27.91,"glow":113,"refl":73,"az":11.3215,"dist":7.23,"eye":2.941,"pitch":0,"col":6,"hue":0.55,"dash":1.478,"rule":2,"reach":1,"spiral":35,"speed":3.65,"dir":0,"trail":65,"pal":4,"fmode":2,"fstr":45,"fshift":10,"kick":55,"drift":35,"bpm":118,"brake":95,"room":103.07,"amb":"kuehl","scene":0,"ped":8,"birds":true,"people":true,"bounce":33,"wave":0,"tint":85},"vol":{"birds":0.05,"stream":0.6,"waves":0,"rain":0.05},"hall":1.75};
@@ -1493,10 +1501,17 @@ function common(p,c){gl.useProgram(p);gl.uniform3fv(p.u('uCam'),c.pos);gl.unifor
 const lamp=()=>Math.max(.12,Math.min(2.6,.5*Math.log2(1+S.bright*Math.min(S.led,220)/20)));
 // kleinster Flächen-Inkreis: begrenzt Rahmen und Lichtstab bei vielen kleinen Flächen
 function smallest(){return solid.small||(solid.small=Math.min(...solid.f.map((f,i)=>Math.min(...f.map((v,j)=>{const a=solid.v[v],b=solid.v[f[(j+1)%f.length]],m=V3.norm(V3.cross(solid.P[i].n,V3.sub(b,a)));return Math.abs(V3.dot(m,V3.sub(solid.P[i].c,a)))})))))}
-function inner(p,c){gl.uniform1i(p.u('uFace'),0);gl.uniform1i(p.u('uEdge'),1);gl.uniform1i(p.u('uGuess'),2);
+// Tunnelachse: im Flug die beim Eintauchen gewählte, sonst das Flächenpaar, das am ehesten in Blickrichtung liegt
+function tunnelAxis(dir){let best=-1,a=null,d=1;solid.f.forEach((f,i)=>{if(!tunnelStrength(i))return;const P=solid.P[i],k=Math.abs(V3.dot(P.n,dir))+f.length*1e-4;if(k>best){best=k;a=P.n;d=P.d}});
+ return a&&{n:a,len:2*d}}
+let view0=[0,0,1];
+function wallUniforms(p){if(!S.wall){gl.uniform1i(p.u('uWall'),0);gl.uniform3f(p.u('uComp'),0,0,0);return}
+ const T=flight?flight.tunnel:tunnelAxis(view0);gl.uniform1i(p.u('uWall'),T?S.wall:0);if(!T)return;
+ gl.uniform3fv(p.u('uAxis'),T.n);gl.uniform3fv(p.u('uComp'),flight?flight.comp:T.n);gl.uniform1f(p.u('uOdo'),flight?flight.odo:0);gl.uniform1f(p.u('uSpan'),T.len*S.span)}
+function inner(p,c){view0=c.f;gl.uniform1i(p.u('uFace'),0);gl.uniform1i(p.u('uEdge'),1);gl.uniform1i(p.u('uGuess'),2);
  const small=smallest(),B=Math.min(S.frame/1000/rad,small*.3),W=Math.min(S.led/2000/rad,small*1.05);
  gl.uniform1f(p.u('uB'),B);gl.uniform1f(p.u('uW'),W);gl.uniform1f(p.u('uPix'),2*tans()[1]/cv.height*.7);
- gl.uniform1f(p.u('uRefl'),S.refl/100);gl.uniform1f(p.u('uTint'),S.tint/100);gl.uniform3f(p.u('uBend'),S.kx*BEND,S.ky*BEND,S.kz*BEND);gl.uniform1i(p.u('uMark'),S.mark);gl.uniform1i(p.u('uBounce'),Math.min(S.bounce,Math.round(cap)));
+ gl.uniform1f(p.u('uRefl'),S.refl/100);gl.uniform1f(p.u('uTint'),S.tint/100);gl.uniform3f(p.u('uBend'),S.kx*BEND,S.ky*BEND,S.kz*BEND);gl.uniform1i(p.u('uMark'),S.mark);wallUniforms(p);gl.uniform1i(p.u('uBounce'),Math.min(S.bounce,Math.round(cap)));
  gl.uniform1f(p.u('uCut'),lite?.03:.015);gl.uniform1f(p.u('uBright'),S.bright);gl.uniform1f(p.u('uGlow'),S.glow/100);}
 function render(c,inside,open){scene(c,inside,open);master(inside)}
 // Masterfilter: das fertige Bild speist einen Rückkopplungspuffer (bewegt sich weiter, verblasst langsam),
@@ -1648,7 +1663,8 @@ function startDive(){const c=camera(),n=solid.P[c.face].n,fc=V3.add(center,V3.mu
  entryCam=c;anim={type:'dive',t:0,from:c,to:{...c,pos:V3.add(fc,V3.mul(n,.0015))}};
  $('ring').hidden=true;document.body.classList.add('diving');calm()}
 function enter(){const c=anim.to,P=solid.P[c.face];
- flight={p:V3.add(P.c,V3.mul(P.n,-.0004/rad)),r:c.r,u:c.u,f:c.f,speed:.35,spin:0,age:0};
+ flight={p:V3.add(P.c,V3.mul(P.n,-.0004/rad)),r:c.r,u:c.u,f:c.f,speed:.35,spin:0,age:0,odo:0};
+ flight.tunnel=tunnelAxis(P.n);if(flight.tunnel){const a=flight.tunnel.n;flight.comp=V3.mul(a,V3.dot(a,c.f)<0?-1:1)}else flight.comp=c.f;
  anim=null;clearTrail();if(!hinted.flight){hinted.flight=true;hud(5)}}
 function hud(sec){const h=$('hud');h.hidden=false;clearTimeout(h.t);h.t=setTimeout(()=>h.hidden=true,sec*1000)}
 const hudText=()=>{}; // im Flug bleiben Zahlen und Worte aus dem Bild
@@ -1666,11 +1682,11 @@ function fly(dt){const F=flight;F.age+=dt;
  let rest=Math.abs(F.speed)*dt/rad,sg=Math.sign(F.speed)||1;
  for(let k=0;k<40&&rest>1e-9;k++){const v=V3.mul(F.f,sg);let t=1e9,h=null;
   for(const P of solid.P){const den=V3.dot(P.n,v);if(den>1e-9){const x=(P.d-.0004/rad-V3.dot(P.n,F.p))/den;if(x<t){t=x;h=P}}}
-  t=Math.max(0,t);if(!h||t>=rest){F.p=V3.add(F.p,V3.mul(v,rest));break}
-  F.p=V3.add(F.p,V3.mul(v,t));rest-=t;
+  t=Math.max(0,t);if(!h||t>=rest){F.p=V3.add(F.p,V3.mul(v,rest));F.odo+=rest*V3.dot(v,F.comp||v);break}
+  F.p=V3.add(F.p,V3.mul(v,t));rest-=t;F.odo+=t*V3.dot(v,F.comp||v);
   // der Flug spiegelt genau wie das Licht (siehe bounceDir im Shader)
   let N=V3.norm(V3.add(h.n,[S.kx*BEND,S.ky*BEND,S.kz*BEND]));if(V3.dot(v,h.n)-2*V3.dot(v,N)*V3.dot(N,h.n)>=-1e-4)N=h.n;
-  const m=x=>V3.sub(x,V3.mul(N,2*V3.dot(x,N)));F.r=m(F.r);F.u=m(F.u);F.f=m(F.f)}
+  const m=x=>V3.sub(x,V3.mul(N,2*V3.dot(x,N)));F.r=m(F.r);F.u=m(F.u);F.f=m(F.f);if(F.comp)F.comp=m(F.comp)}
  F.f=V3.norm(F.f);F.r=V3.norm(V3.sub(F.r,V3.mul(F.f,V3.dot(F.r,F.f))));F.u=V3.norm(V3.sub(V3.sub(F.u,V3.mul(F.f,V3.dot(F.u,F.f))),V3.mul(F.r,V3.dot(F.u,F.r))))}
 function frameState(dt){
  if(flight){fly(dt);return{cam:{pos:V3.add(center,V3.mul(flight.p,rad)),r:flight.r,u:flight.u,f:flight.f},inside:true}}
@@ -1808,7 +1824,7 @@ const FRAMES=[...Array(51).keys()].concat([55,60,65,70,75,80,85,90,95,100],[110,
 const PALS=['Spektrum','OKLCH','Turbo','Viridis','Inferno','Glühen','Druck','Pastell'];
 const frameIdx=v=>FRAMES.reduce((b,x,i)=>Math.abs(x-v)<Math.abs(FRAMES[b]-v)?i:b,0);
 const FMT={reach:v=>de(REACH[v],REACH[v]<1?2:REACH[v]%1?1:0)+(REACH[v]>1?' Kanten':' Kante'),spiral:v=>+v?v+(v>1?' Arme':' Arm'):'aus',size:v=>de(v,2)+' m',eye:v=>de(v,2)+' m',frame:v=>v+' mm',led:v=>v<1?de(v,2)+' mm':v<100?de(v,1)+' mm':v<995?de(v/10,0)+' cm':de(v/1000,2)+' m',tint:v=>+v?(v>0?'warm ':'kalt ')+Math.abs(v):'neutral',bright:v=>de(v,1)+'×',glow:v=>v+' %',refl:v=>v+' %',
- bounce:v=>v,hue:v=>'',dash:v=>de(v,v<2?2:v<10?1:0)+' cm',pal:v=>PALS[v],fstr:v=>v+' %',fshift:v=>v,kick:v=>v+' %',drift:v=>+v?v:'aus',bpm:v=>+v?v+' /min':'ruhig',brake:v=>+v?v+' %':'aus',speed:v=>+v?de(v,2):'steht',trail:v=>+v?v+' %':'aus',room:v=>de(v,v<10?1:0)+' m',m:v=>v,n:v=>v,idx:v=>(+v+1)+' / '+FAM[S.fam].count,kx:v=>bendText(v),ky:v=>bendText(v),kz:v=>bendText(v)};
+ bounce:v=>v,hue:v=>'',dash:v=>de(v,v<2?2:v<10?1:0)+' cm',pal:v=>PALS[v],fstr:v=>v+' %',fshift:v=>v,kick:v=>v+' %',drift:v=>+v?v:'aus',bpm:v=>+v?v+' /min':'ruhig',brake:v=>+v?v+' %':'aus',speed:v=>+v?de(v,2):'steht',trail:v=>+v?v+' %':'aus',room:v=>de(v,v<10?1:0)+' m',m:v=>v,n:v=>v,idx:v=>(+v+1)+' / '+FAM[S.fam].count,kx:v=>bendText(v),ky:v=>bendText(v),kz:v=>bendText(v),span:v=>v+' Zellen'};
 function bendText(v){return +v?(v>0?'+':'−')+de(Math.abs(v)*BEND*180/Math.PI,1)+'°':'gerade'}
 function label(id){$(id+'V').textContent=FMT[id](S[id])}
 let rebuildTimer=0;const rebuild=()=>{clearTimeout(rebuildTimer);rebuildTimer=setTimeout(()=>{buildSolid()},90)};
@@ -1839,6 +1855,7 @@ $('quality').value=quality;$('quality').onchange=e=>{quality=e.target.value;try{
 $('fmode').onchange=e=>{S.fmode=+e.target.value;dirty=true};
 $('straight').onclick=()=>{for(const k of['kx','ky','kz']){S[k]=0;$(k).value=0;label(k)}dirty=true};
 $('mark').onchange=e=>{S.mark=+e.target.value;dirty=true};
+$('wall').onchange=e=>{S.wall=+e.target.value;dirty=true};
 $('col').onchange=e=>{S.col=+e.target.value;$('rowPal').hidden=![2,4,6,7].includes(S.col);$('rowHue').hidden=S.col!==1;$('dashRows').hidden=S.col<3;dirty=true};
 $('rule').onchange=e=>{S.rule=+e.target.value;$('rowReach').hidden=!S.rule;$('rowDash').hidden=!!S.rule;buildSolid();dirty=true};
 const waveUI=()=>{$('rowWave').hidden=$('rowWaveCv').hidden=!!S.dir;if(!S.dir)drawWave()};
@@ -1882,12 +1899,12 @@ let presets=[];try{presets=JSON.parse(localStorage.getItem(PKEY))||[]}catch(e){}
 const storePresets=()=>{try{localStorage.setItem(PKEY,JSON.stringify(presets))}catch(e){toast('Dieser Browser speichert gerade nicht.')}};
 function syncUI(){
  for(const id of Object.keys(FMT)){$(id).value=id==='frame'?frameIdx(S[id]):LOG[id]?toPos(id,S[id]):S[id]}
- for(const id of['col','rule','dir','wave','amb','scene','ped','fmode','mark'])$(id).value=S[id];
+ for(const id of['col','rule','dir','wave','amb','scene','ped','fmode','mark','wall'])$(id).value=S[id];
  $('people').checked=S.people;$('birds').checked=S.birds;
  $('rowHue').hidden=S.col!==1;$('rowPal').hidden=![2,4,6,7].includes(S.col);$('dashRows').hidden=S.col<3;$('rowReach').hidden=!S.rule;$('rowDash').hidden=!!S.rule;
  for(const k in Sound.vol)$('v_'+k).value=Sound.vol[k];$('hall').value=Sound.hall;$('hallV').textContent=Math.round(Sound.hall*100)+' %';
  waveUI();famUI();for(const id of Object.keys(FMT))label(id)}
-function applyPreset(p){stopSwing();leaveViews();for(const k of CODE_MORE)S[k]=0;/* ältere Presets sind gerade */restore(JSON.parse(JSON.stringify(p)));syncUI();buildSolid();roomChanged();syncUI();dirty=true}
+function applyPreset(p){stopSwing();leaveViews();for(const k of CODE_MORE)S[k]=FACTORY.S[k];/* ältere Presets: gerade und offen */restore(JSON.parse(JSON.stringify(p)));syncUI();buildSolid();roomChanged();syncUI();dirty=true}
 let before=null; // Zustand vor dem letzten Einfügen
 function presetUI(){const box=$('presets');box.textContent='';
  const chip=(name,p,del)=>{const w=document.createElement('span');w.className='chip';const b=document.createElement('button');b.textContent=name;b.onclick=()=>{applyPreset(p);toast(name+' geladen')};w.appendChild(b);
@@ -1914,11 +1931,11 @@ const send=(text,url,ok)=>{if(HOSTED&&touchDevice&&navigator.share)navigator.sha
 const CODE_KEYS=['fam','idx','m','n','size','frame','led','bright','glow','refl','az','dist','eye','pitch','col','hue','dash','rule','reach','spiral','speed','dir','trail','pal','fmode','fstr','fshift','kick','drift','bpm','brake','room','amb','scene','ped','birds','people','bounce','wave','tint'];
 const CODE_VOL=['birds','stream','waves','rain'];
 // Später Dazugekommenes steht hinter Ton und Hall, damit ältere Codes und ältere Fassungen weiter lesen können
-const CODE_MORE=['kx','ky','kz','mark'];
+const CODE_MORE=['kx','ky','kz','mark','wall','span'];
 const checksum=t=>{let h=2166136261;for(const c of t)h=Math.imul(h^c.charCodeAt(0),16777619);return(h>>>0).toString(36).padStart(7,'0')};
 const short=v=>typeof v==='number'?+v.toPrecision(5):typeof v==='boolean'?+v:v;
 function encodePreset(d){const a=[...CODE_KEYS.map(k=>short(d.S[k])),CODE_VOL.map(k=>short(d.vol[k])),short(d.hall)];
- if(CODE_MORE.some(k=>d.S[k]))a.push(...CODE_MORE.map(k=>short(d.S[k]||0)));
+ if(CODE_MORE.some(k=>k in d.S&&d.S[k]!==FACTORY.S[k]))a.push(...CODE_MORE.map(k=>short(d.S[k]??FACTORY.S[k])));
  const t=btoa(JSON.stringify(a)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');return'LK1.'+t+'.'+checksum(t)}
 // Fremde Werte nie ungeprüft übernehmen: Typ, Auswahl und Reglerbereich müssen passen
 function cleanPreset(d){
@@ -1933,7 +1950,7 @@ function cleanPreset(d){
   else if(k==='frame')o.S[k]=num(v,0,200,def);else if(k==='idx')o.S[k]=Math.round(num(v,0,1e4,0));
   else{if(k==='reach'&&!d.v&&typeof v==='number')v+=3;const r=LOG[k]||[+$(k).min,+$(k).max];o.S[k]=num(v,r[0],r[1],def);if(['m','n','reach','pal','spiral','bounce'].includes(k))o.S[k]=Math.round(o.S[k])}}
  if(known<3)return null;
- for(const k of CODE_MORE)o.S[k]=k==='mark'?+!!d.S[k]:Math.round(num(d.S[k],-100,100,0));
+ for(const k of CODE_MORE){const[lo,hi]={mark:[0,1],wall:[0,2],span:[2,64]}[k]||[-100,100];o.S[k]=Math.round(num(d.S[k],lo,hi,FACTORY.S[k]))}
  const f=FAM[o.S.fam];if(!f.mn)o.S.idx=Math.min(o.S.idx,f.count-1);
  for(const k of CODE_VOL)o.vol[k]=num(d.vol?.[k],0,1.5,o.vol[k]);o.hall=num(d.hall,0,2.5,o.hall);return o}
 // Sucht den Code in beliebigem Text (ganze Nachricht, Zeilenumbrüche) oder liest das alte Textformat
@@ -1970,7 +1987,7 @@ $('aboutBtn').onclick=()=>{about.showModal();about.scrollTop=0;if(!source)fetch(
 $('aboutClose').onclick=()=>about.close();about.addEventListener('close',()=>showControls());about.onclick=e=>{if(e.target===about)about.close()};
 $('copySource').onclick=()=>navigator.clipboard?.writeText(source).then(()=>{$('copySource').textContent='Quelltext kopiert'},()=>{$('copySource').textContent='Kopieren ist hier gesperrt'});
 // ── 5e: Start ──────────────────────────────────────────────────────
-People.init();$('col').value=S.col;$('wave').value=S.wave;waveUI();$('fmode').value=S.fmode;$('mark').value=S.mark;$('rowPal').hidden=S.col!==2&&S.col!==4;$('rule').value=S.rule;$('rowReach').hidden=!S.rule;$('rowDash').hidden=!!S.rule;$('dir').value=S.dir;$('amb').value=S.amb;$('scene').value=S.scene;$('ped').value=S.ped;$('people').checked=S.people;$('birds').checked=S.birds;
+People.init();$('col').value=S.col;$('wave').value=S.wave;waveUI();$('fmode').value=S.fmode;$('mark').value=S.mark;$('wall').value=S.wall;$('rowPal').hidden=S.col!==2&&S.col!==4;$('rule').value=S.rule;$('rowReach').hidden=!S.rule;$('rowDash').hidden=!!S.rule;$('dir').value=S.dir;$('amb').value=S.amb;$('scene').value=S.scene;$('ped').value=S.ped;$('people').checked=S.people;$('birds').checked=S.birds;
 $('rowHue').hidden=S.col!==1;$('dashRows').hidden=S.col<3;famUI();for(const id of Object.keys(FMT))label(id);
 buildSolid();roomChanged();requestAnimationFrame(loop);showControls();
 // Preset aus dem Link übernehmen (nur unter eigener Adresse)

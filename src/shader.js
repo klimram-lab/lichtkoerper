@@ -43,13 +43,18 @@ vec3 ledRoom(){return uColMode==1?mix(vec3(1),hsv(uHue),.7)*.8:vec3(.75,.8,.85);
 // ── 2b: Spiegelinneres (Strahlverfolgung im konvexen Körper) ───────
 const INNER=`
 uniform sampler2D uFace,uEdge,uGuess;
-uniform vec3 uBend; uniform int uMark; uniform float uTint; uniform float uW,uB,uPix,uRefl,uBright,uGlow; uniform int uBounce; uniform float uCut;
+uniform vec3 uBend; uniform int uMark, uWall; uniform vec3 uAxis, uComp; uniform float uOdo, uSpan; uniform float uTint; uniform float uW,uB,uPix,uRefl,uBright,uGlow; uniform int uBounce; uniform float uCut;
 vec4 tx(sampler2D s,int i){return texelFetch(s,ivec2(i&1023,i>>10),0);}
 // Krümmung: Die Flächen bleiben, wo sie sind, nur gespiegelt wird minimal gekippt. Gegenüber liegende
 // Spiegel sind dadurch nicht mehr parallel. Würde der Strahl hinausführen, gilt die gerade Spiegelung.
 vec3 bounceDir(vec3 v,vec3 n){vec3 w=reflect(v,normalize(n+uBend));return dot(w,n)<-1e-4?w:reflect(v,n);}
 // Tunnel: je mehr Seiten die Fläche hat, desto satter die Farbe (0 bei Dreiecken und ohne Gegenfläche)
 vec3 markCol(float s){return mix(vec3(.35),vec3(.0,1.,.55),s);}
+// Deckende Tunnelwände: Nur die beiden Endflächen (quer zur Achse) spiegeln, alles andere ist Wand.
+// s ist der Weg entlang eines Kompasses, der an jedem Spiegel mitgespiegelt wird; daraus die Farbfolge.
+vec3 wallCol(float s,vec3 v,vec3 n,float side){
+ vec3 c=uWall==2?pow(hsv(s/uSpan),vec3(2.2)):markCol(side);
+ return c*(.10+.16*abs(dot(v,n))+.12*max(dot(n,vec3(.33,.79,.52)),0.));}
 int guess(vec3 d){vec3 a=abs(d);int s;vec2 uv;
  if(a.x>=a.y&&a.x>=a.z){s=d.x>0.?0:1;uv=d.yz/a.x;}else if(a.y>=a.z){s=d.y>0.?2:3;uv=d.xz/a.y;}else{s=d.z>0.?4:5;uv=d.xy/a.z;}
  ivec2 p=ivec2(clamp((uv*.5+.5)*64.,0.,63.));return int(texelFetch(uGuess,ivec2(s*64+p.x,p.y),0).r+.5);}
@@ -96,13 +101,13 @@ vec3 dashes(vec3 q,int edge,float fp){
  // zwei Wege auf derselben Kante: hell, wo genau einer leuchtet
  return A*(1.-min(max(B.r,max(B.g,B.b)),1.)*.85)+B*(1.-min(max(A.r,max(A.g,A.b)),1.)*.85);}
 vec3 traceInner(vec3 p,vec3 v,float len){
- vec3 col=vec3(0),thr=vec3(1);
+ vec3 col=vec3(0),thr=vec3(1),comp=uComp;float s=uOdo;
  for(int b=0;b<uBounce;b++){
   float pv=dot(p,v);float t=-pv+sqrt(max(pv*pv-dot(p,p)+1.0001,0.));
   vec3 q=p+v*t;int f=walk(q,guess(q));vec4 pl;
   for(int k=0;k<12;k++){pl=tx(uFace,f*2);float den=dot(pl.xyz,v);if(den<=1e-7)break;
    t=(pl.w-dot(pl.xyz,p))/den;q=p+v*t;int g=walk(q,f);if(g==f)break;f=g;}
-  pl=tx(uFace,f*2);len+=t;
+  pl=tx(uFace,f*2);len+=t;s+=dot(q-p,comp);
   int edge;float e=edgeDist(q,f,edge);float fp=len*uPix/max(abs(dot(v,pl.xyz)),.25);
   float we=max(uW,fp*.55),part=uW/we;
   float cov=clamp((we-e)/max(fp,1e-6)+.5,0.,1.);
@@ -110,10 +115,11 @@ vec3 traceInner(vec3 p,vec3 v,float len){
   float mk=uMark>0?tx(uFace,f*2+1).z:0.;
   if(mk>0.){lc=mix(lc,markCol(mk)*max(lc.r,max(lc.g,lc.b))*1.3,mk);col+=thr*markCol(mk)*mk*.022;}
   col+=thr*lc*uBright*(cov*part+uGlow*.16*exp(-e/(uW*3.+.004+max(uGlow-1.,0.)*.011)));
+  if(uWall>0&&abs(dot(pl.xyz,uAxis))<.99){col+=sqrt(thr)*wallCol(s,v,pl.xyz,tx(uFace,f*2+1).z)*(1.-cov*part);break;}
   // Verlust je Spiegelung, leicht grünlich-kühl (Glas + Metallschicht)
   thr*=(1.-cov*part)*uRefl*mix(vec3(.91,.985,.975),uTint>0.?vec3(1.,.90,.70):vec3(.70,.90,1.),abs(uTint));
   if(max(thr.r,max(thr.g,thr.b))<uCut)break;
-  v=bounceDir(v,pl.xyz);p=q;}
+  vec3 nv=bounceDir(v,pl.xyz),N=nv-v;if(dot(N,N)>1e-8)comp=reflect(comp,normalize(N));v=nv;p=q;}
  return col;}
 `;
 
