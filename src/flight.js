@@ -1,0 +1,95 @@
+// ═══ BEREICH 6: ANSICHTEN, EINFLUG, FREIER FLUG ═════════════════════
+let view=-1,views=null,anim=null,flight=null,entryCam=null;
+const ease=x=>x*x*x*(x*(x*6-15)+10),lerp3=(a,b,k)=>V3.add(a,V3.mul(V3.sub(b,a),k));
+const hasOpposite=i=>solid.P.some(p=>V3.dot(p.n,solid.P[i].n)<-.999999);
+
+// ── 6a: Je Flächenart eine exakt frontale Ansicht ──────────────────
+function viewCamera(i){const P=solid.P[i],n=P.n,fc=V3.add(center,V3.mul(P.c,rad));
+ const fr=Math.max(...solid.f[i].map(v=>V3.len(V3.sub(solid.v[v],P.c))))*rad,t=tans();
+ let d=Math.max(.12,fr/Math.min(t[0],t[1])*1.05);const w=half()-.15,H=ceil()-.1;
+ for(let k=0;k<3;k++){const lim=[[0,-w,w],[1,.08,H],[2,-w,w]];for(const[a,lo,hi]of lim){if(n[a]>1e-6)d=Math.min(d,(hi-fc[a])/n[a]);if(n[a]<-1e-6)d=Math.min(d,(lo-fc[a])/n[a])}}
+ if(d<.06)return null;
+ return{...basis(V3.add(fc,V3.mul(n,d)),V3.mul(n,-1),Math.abs(n[1])>.95?[0,0,1]:[0,1,0]),face:i,d,full:fr/Math.min(t[0],t[1])}}
+function listViews(){const g=new Map();
+ solid.P.forEach((P,i)=>{const k=solid.f[i].length+'|'+P.d.toFixed(3),n=P.n;if(n[1]<-.75)return;
+  // gut erreichbar: Blick möglichst waagrecht bis leicht von oben, zuerst vorne
+  const c=viewCamera(i);if(!c)return;const az=Math.atan2(n[0],n[2]),score=Math.abs(n[1]-.15)*3+Math.abs(Math.atan2(Math.sin(az-S.az),Math.cos(az-S.az)))*.15-(c.d/(c.full*1.05))*2;
+  const o=g.get(k);if(!o||score<o.score)g.set(k,{face:i,score,sides:solid.f[i].length,tunnel:hasOpposite(i),d:P.d})});
+ return[...g.values()].sort((a,b)=>b.tunnel-a.tunnel||b.sides-a.sides||a.d-b.d).slice(0,12)}
+function slerp(a,b,k){const c=Math.max(-1,Math.min(1,V3.dot(a,b))),w=Math.acos(c);if(w<1e-4)return b;
+ if(Math.PI-w<1e-3)b=V3.norm(V3.add(b,[.01,.013,0]));const s=Math.sin(w);return V3.norm(V3.add(V3.mul(a,Math.sin((1-k)*w)/s),V3.mul(b,Math.sin(k*w)/s)))}
+function swing(A,B,k){const a=V3.sub(A.pos,center),b=V3.sub(B.pos,center),dir=slerp(V3.norm(a),V3.norm(b),k),
+  r=V3.len(a)+(V3.len(b)-V3.len(a))*k+Math.sin(Math.PI*k)*rad*.15;
+ const pos=V3.add(center,V3.mul(dir,r));pos[1]=Math.max(.08,pos[1]);
+ return basis(pos,V3.norm(lerp3(A.f,B.f,k)),V3.norm(lerp3(A.u,B.u,k)))}
+function goView(j){const from=camera();view=j;const to=viewCamera(views[j].face);anim={type:'swing',t:0,from,to};
+ const v=views[j];$('ringT').textContent=`Ansicht ${j+1} von ${views.length} · ${v.sides}-Eck · ${v.tunnel?'Tunnel':'Kaleidoskop'}`;
+ $('ringH').textContent=views.length>1?'Mitte: eintauchen · daneben: nächste Ansicht':'Mitte antippen: eintauchen';$('ring').hidden=false;active()}
+// Ansichtsmodus verlassen und an derselben Stelle wieder frei gehen
+function leaveViews(){if(view>=0&&solid&&center){const c=camera();S.az=Math.atan2(c.pos[0],c.pos[2]);S.dist=Math.hypot(c.pos[0],c.pos[2]);S.eye=Math.max(.12,c.pos[1]);S.pitch=0;$('eye').value=S.eye;label('eye')}
+ view=-1;views=null;anim=null;flight=null;$('ring').hidden=true;$('hud').hidden=true;document.body.classList.remove('diving')}
+function camera(){if(anim&&anim.now)return anim.now;if(view>=0)return viewCamera(views[view].face)||orbitCamera();return orbitCamera()}
+
+// ── 6b: Einflug und freier Flug ────────────────────────────────────
+function startDive(){const c=camera(),n=solid.P[c.face].n,fc=V3.add(center,V3.mul(solid.P[c.face].c,rad));
+ entryCam=c;anim={type:'dive',t:0,from:c,to:{...c,pos:V3.add(fc,V3.mul(n,.0015))}};
+ $('ring').hidden=true;document.body.classList.add('diving');calm()}
+function enter(){const c=anim.to,P=solid.P[c.face];
+ flight={p:V3.add(P.c,V3.mul(P.n,-.0004/rad)),r:c.r,u:c.u,f:c.f,speed:.35,spin:0,age:0};
+ anim=null;clearTrail();if(!hinted.flight){hinted.flight=true;hud(5)}}
+function hud(sec){const h=$('hud');h.hidden=false;clearTimeout(h.t);h.t=setTimeout(()=>h.hidden=true,sec*1000)}
+const hudText=()=>{}; // im Flug bleiben Zahlen und Worte aus dem Bild
+function fadeCut(){const fr=frameState(0);render(fr.cam,fr.inside,fr.open);const f=$('fade'),g=f.getContext('2d');f.width=cv.width;f.height=cv.height;g.drawImage(cv,0,0);
+ f.style.transition='none';f.style.opacity=1;f.offsetWidth;f.style.transition='opacity .9s';f.style.opacity=0}
+// Nach dem Aufwachen nur das Objekt, am selben Standort wie vor dem Antippen
+function wake(){fadeCut();flight=null;view=-1;views=null;anim=null;$('hud').hidden=true;$('ring').hidden=true;document.body.classList.remove('diving');dirty=true}
+const look=(yaw,pitch)=>{const F=flight,rot=(a,b,w)=>[V3.add(V3.mul(a,Math.cos(w)),V3.mul(b,Math.sin(w))),V3.add(V3.mul(b,Math.cos(w)),V3.mul(a,-Math.sin(w)))];
+ [F.f,F.r]=rot(F.f,F.r,yaw);[F.f,F.u]=rot(F.f,F.u,pitch)};
+function throttle(dv,dw){const F=flight;F.speed=Math.max(-20,Math.min(20,F.speed+dv*(1+Math.abs(F.speed)*.25)));
+ F.spin=Math.max(-5,Math.min(5,F.spin+dw));dirty=true;hudText()}
+// Geradeaus im Spiegelraum: an jeder Fläche wird Ort und Blick gespiegelt, es gibt keinen Ausgang
+function fly(dt){const F=flight;F.age+=dt;
+ if(F.spin){const w=F.spin*dt,r=F.r,u=F.u;F.r=V3.add(V3.mul(r,Math.cos(w)),V3.mul(u,Math.sin(w)));F.u=V3.add(V3.mul(u,Math.cos(w)),V3.mul(r,-Math.sin(w)))}
+ let rest=Math.abs(F.speed)*dt/rad,sg=Math.sign(F.speed)||1;
+ for(let k=0;k<40&&rest>1e-9;k++){const v=V3.mul(F.f,sg);let t=1e9,h=null;
+  for(const P of solid.P){const den=V3.dot(P.n,v);if(den>1e-9){const x=(P.d-.0004/rad-V3.dot(P.n,F.p))/den;if(x<t){t=x;h=P}}}
+  t=Math.max(0,t);if(!h||t>=rest){F.p=V3.add(F.p,V3.mul(v,rest));break}
+  F.p=V3.add(F.p,V3.mul(v,t));rest-=t;const m=x=>V3.sub(x,V3.mul(h.n,2*V3.dot(x,h.n)));F.r=m(F.r);F.u=m(F.u);F.f=m(F.f)}
+ F.f=V3.norm(F.f);F.r=V3.norm(V3.sub(F.r,V3.mul(F.f,V3.dot(F.r,F.f))));F.u=V3.norm(V3.sub(V3.sub(F.u,V3.mul(F.f,V3.dot(F.u,F.f))),V3.mul(F.r,V3.dot(F.u,F.r))))}
+function frameState(dt){
+ if(flight){fly(dt);return{cam:{pos:V3.add(center,V3.mul(flight.p,rad)),r:flight.r,u:flight.u,f:flight.f},inside:true}}
+ if(anim){anim.t+=dt;
+  if(anim.type==='swing'){const k=Math.min(1,anim.t/1.5);anim.now=swing(anim.from,anim.to,ease(k));const c=anim.now;if(k>=1)anim=null;return{cam:c}}
+  const k=Math.min(1,anim.t/2.4),e=k*k*(2-k),A=anim.from,B=anim.to;anim.now={...A,pos:lerp3(A.pos,B.pos,e)};
+  const out={cam:anim.now,open:ease(Math.min(1,k*1.25))};if(k>=1)enter();return out}
+ return{cam:camera()}}
+
+// ── 6c: Tippen ─────────────────────────────────────────────────────
+function tap(x,y){
+ if(openPanel()){showPanel('');return}
+ if(atEdge(y)){showControls();return}
+ if(flight){wake();return}if(anim)return;
+ const b=cv.getBoundingClientRect(),c=camera(),tn=tans(),nx=(x-b.left)/b.width*2-1,ny=1-(y-b.top)/b.height*2;
+ const d=V3.norm(V3.add(c.f,V3.add(V3.mul(c.r,nx*tn[0]),V3.mul(c.u,ny*tn[1]))));
+ const h=hit(V3.mul(V3.sub(c.pos,center),1/rad),d);
+ if(view>=0){const off=Math.hypot(x-b.left-b.width/2,y-b.top-b.height/2);
+  if(off<Math.min(b.width,b.height)*.17){startDive();return}
+  if(h&&views.length>1)goView((view+1)%views.length);return}
+ if(!h)return;
+ views=listViews();if(views.length)goView(0)}
+
+// ── 6d: Lichtfahnen-Puffer ─────────────────────────────────────────
+let trail=null;
+function target(w,h){const t=gl.createTexture();gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,t);gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,w,h);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+ const fb=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);
+ gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT);return{t,fb}}
+function clearTrail(){if(trail)for(const x of[trail.cur,trail.a,trail.b]){gl.deleteTexture(x.t);gl.deleteFramebuffer(x.fb)}trail=null}
+function trailTargets(){const w=cv.width,h=cv.height;if(!trail||trail.w!==w||trail.h!==h){const old=trail;trail={w,h,cur:target(w,h),a:target(w,h),b:target(w,h)};
+  if(old){ // Größe geändert: Lichtfahnen mitnehmen
+   gl.bindFramebuffer(gl.READ_FRAMEBUFFER,old.b.fb);gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,trail.b.fb);gl.blitFramebuffer(0,0,old.w,old.h,0,0,w,h,gl.COLOR_BUFFER_BIT,gl.LINEAR);const now=trail;trail=old;clearTrail();trail=now}}return trail}
+function blendTrail(t){gl.bindFramebuffer(gl.FRAMEBUFFER,t.a.fb);gl.useProgram(PT);
+ gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,t.cur.t);gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,t.b.t);
+ gl.uniform1i(PT.u('uCur'),3);gl.uniform1i(PT.u('uPrev'),4);gl.uniform1f(PT.u('uKeep'),S.trail<=97?Math.pow(S.trail/100,.45):.9864+(S.trail-97)/13*.0106);gl.drawArrays(gl.TRIANGLES,0,3);
+ gl.bindFramebuffer(gl.READ_FRAMEBUFFER,t.a.fb);gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,null);gl.blitFramebuffer(0,0,t.w,t.h,0,0,t.w,t.h,gl.COLOR_BUFFER_BIT,gl.NEAREST);
+ [t.a,t.b]=[t.b,t.a];gl.bindFramebuffer(gl.FRAMEBUFFER,null)}

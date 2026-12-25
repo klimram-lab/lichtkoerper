@@ -1,0 +1,234 @@
+// ═══ BEREICH 5: BEDIENUNG UND MATERIALLISTE ═════════════════════════
+function toast(t){const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(e.h);e.h=setTimeout(()=>e.classList.remove('on'),3200)}
+function updateInfo(){let E=0;solid.f.forEach(f=>E+=f.length);
+ $('name').textContent=solid.name;$('counts').textContent=`${solid.f.length} Flächen · ${E/2} Kanten · ${solid.v.length} Ecken`;}
+
+// ── 5a: Gesten ─────────────────────────────────────────────────────
+const ptr=new Map();let pinch=0,midY=0,twist=0,moved=0,downAt=0;
+const pair=()=>{const[a,b]=[...ptr.values()];return{d:Math.hypot(a[0]-b[0],a[1]-b[1]),m:(a[1]+b[1])/2,w:Math.atan2(b[1]-a[1],b[0]-a[0])}};
+// Rechte Maustaste im Flug: Rotationshebel. Abstand zur Mitte = Tempo, links/rechts = Richtung.
+// Loslassen: dreht weiter. Nochmals rechts klicken: Halt. Aufwachen setzt alles auf 0.
+let lever=false;
+function pull(e){const b=cv.getBoundingClientRect(),x=e.clientX-b.left-b.width/2,y=e.clientY-b.top-b.height/2,
+ r=Math.min(1,Math.hypot(x,y)/(Math.min(b.width,b.height)/2));flight.spin=(x<0?-1:1)*Math.max(.08,r*r*3);dirty=true;hudText()}
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+cv.addEventListener('mousedown',e=>{if(e.button!==2||!flight)return;if(flight.spin){flight.spin=0;dirty=true;hudText()}else{lever=true;pull(e)}});
+addEventListener('mousemove',e=>{if(lever&&flight&&(e.buttons&2))pull(e)});
+addEventListener('mouseup',e=>{if(e.button===2)lever=false});
+// Drehen mit Glättung und Nachschwingen (Werte in Pixeln bzw. Pixeln pro Sekunde)
+const GLIDE={min:40,stop:4,tau:6,smooth:.09,smoothOut:.04};
+let dragRest=[0,0],glide=[0,0],glideIn=false,trace=[],caught=false;
+function turn(dx,dy){
+ if(flight)look(-dx*.005,dy*.005);
+ else{S.az-=dx*.006;S.eye=clamp(S.eye+dy*.008,.12,ceil()-.15);$('eye').value=S.eye;label('eye')}
+ dirty=true}
+const stopSwing=()=>{dragRest=[0,0];glide=[0,0];trace=[]};
+const coasting=()=>!!(dragRest[0]||dragRest[1]||glide[0]||glide[1]);
+// je Bild: geglättet nachführen, ruckartige Mausschritte (Haft-/Gleitreibung) verteilen sich
+function steer(dt){
+ if(!coasting())return;
+ if(glideIn!==!!flight||(!flight&&(view>=0||anim))){stopSwing();return}
+ if(glide[0]||glide[1]){dragRest[0]+=glide[0]*dt;dragRest[1]+=glide[1]*dt;const f=Math.exp(-dt/GLIDE.tau);glide=[glide[0]*f,glide[1]*f];
+  if(Math.hypot(...glide)<GLIDE.stop)glide=[0,0]}
+ const k=1-Math.exp(-dt/(flight?GLIDE.smooth:GLIDE.smoothOut));let dx=dragRest[0]*k,dy=dragRest[1]*k;
+ if(Math.hypot(dragRest[0]-dx,dragRest[1]-dy)<.05){dx=dragRest[0];dy=dragRest[1]}
+ dragRest=[dragRest[0]-dx,dragRest[1]-dy];turn(dx,dy)}
+// Loslassen: Geschwindigkeit der letzten 120 ms; nach einer Pause kein Schwung
+function release(t){
+ const last=trace[trace.length-1],part=trace.filter(q=>t-q[0]<=120);trace=[];
+ if(!last||t-last[0]>80||!part.length)return;
+ const span=Math.max(.05,(t-part[0][0]+16)/1000),v=[part.reduce((s,q)=>s+q[1],0)/span,part.reduce((s,q)=>s+q[2],0)/span];
+ if(Math.hypot(...v)>GLIDE.min){glide=v;glideIn=!!flight}}
+cv.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'&&e.button!==0)return;cv.setPointerCapture(e.pointerId);ptr.set(e.pointerId,[e.clientX,e.clientY]);
+ // ein Klick fängt den Schwung nur ab, ohne gleich aufzuwachen
+ caught=Math.hypot(...glide)>12;stopSwing();
+ if(ptr.size===1){moved=0;downAt=e.timeStamp}if(ptr.size===2){const p=pair();pinch=p.d;midY=p.m;twist=p.w;moved=99}});
+cv.addEventListener('pointermove',e=>{const p=ptr.get(e.pointerId);if(!p)return;const dx=e.clientX-p[0],dy=e.clientY-p[1];
+ ptr.set(e.pointerId,[e.clientX,e.clientY]);moved+=Math.abs(dx)+Math.abs(dy);
+ if(ptr.size===1&&moved>8){
+  if(!flight&&(view>=0||anim))leaveViews();
+  glideIn=!!flight;dragRest[0]+=dx;dragRest[1]+=dy;trace.push([e.timeStamp,dx,dy]);if(trace.length>40)trace.shift()}
+ else if(ptr.size===2){const q=pair();trace=[];
+  if(flight){let dw=q.w-twist;dw=Math.atan2(Math.sin(dw),Math.cos(dw));throttle(Math.log((q.d||1)/(pinch||1))*2.2,dw*1.6)}
+  else{if(view>=0||anim)leaveViews();zoom(pinch/(q.d||1));S.pitch=clamp(S.pitch+(q.m-midY)*.003,-1,1)}
+  pinch=q.d;midY=q.m;twist=q.w}
+ dirty=true});
+const up=e=>{if(!ptr.has(e.pointerId))return;
+ if(ptr.size===1&&e.type==='pointerup'){if(moved<=8){if(!caught&&e.timeStamp-downAt<600)tap(e.clientX,e.clientY)}else release(e.timeStamp)}
+ ptr.delete(e.pointerId)};
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+// Maus: Rad = Tempo bzw. Zoom, Umschalt+Rad = Drall
+cv.addEventListener('wheel',e=>{e.preventDefault();const d=e.deltaY||e.deltaX;
+ if(flight){e.shiftKey?throttle(0,d*.0015):throttle(-d*.003,0)}else{if(view>=0)leaveViews();zoom(Math.exp(d*.001))}},{passive:false});
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+// Zoomen: Abstand zur Körperoberfläche skalieren, so kommt man sehr nah heran
+function zoom(k){const min=rad*.75;S.dist=clamp(min+(Math.max(S.dist-min,.02))*k,min,half()-.2);dirty=true}
+
+// ── 5b: Regler ─────────────────────────────────────────────────────
+const de=(v,n)=>(+v).toFixed(n).replace('.',',');
+// Lichtstab und Helligkeit sind logarithmisch geregelt (Reglerstellung 0…1000)
+const LOG={dash:[.1,60],led:[.05,1000],bright:[.2,120],room:[3,300]};
+const toPos=(id,v)=>Math.round(Math.log(v/LOG[id][0])/Math.log(LOG[id][1]/LOG[id][0])*1000);
+const fromPos=(id,p)=>LOG[id][0]*Math.pow(LOG[id][1]/LOG[id][0],p/1000);
+const FRAMES=[...Array(51).keys()].concat([55,60,65,70,75,80,85,90,95,100],[110,120,130,140,150,160,170,180,190,200]);
+const PALS=['Spektrum','OKLCH','Turbo','Viridis','Inferno','Glühen','Druck','Pastell'];
+const frameIdx=v=>FRAMES.reduce((b,x,i)=>Math.abs(x-v)<Math.abs(FRAMES[b]-v)?i:b,0);
+const FMT={reach:v=>de(REACH[v],REACH[v]<1?2:REACH[v]%1?1:0)+(REACH[v]>1?' Kanten':' Kante'),spiral:v=>+v?v+(v>1?' Arme':' Arm'):'aus',size:v=>de(v,2)+' m',eye:v=>de(v,2)+' m',frame:v=>v+' mm',led:v=>v<1?de(v,2)+' mm':v<100?de(v,1)+' mm':v<995?de(v/10,0)+' cm':de(v/1000,2)+' m',tint:v=>+v?(v>0?'warm ':'kalt ')+Math.abs(v):'neutral',bright:v=>de(v,1)+'×',glow:v=>v+' %',refl:v=>v+' %',
+ bounce:v=>v,hue:v=>'',dash:v=>de(v,v<2?2:v<10?1:0)+' cm',pal:v=>PALS[v],fstr:v=>v+' %',fshift:v=>v,kick:v=>v+' %',drift:v=>+v?v:'aus',bpm:v=>+v?v+' /min':'ruhig',brake:v=>+v?v+' %':'aus',speed:v=>+v?de(v,2):'steht',trail:v=>+v?v+' %':'aus',room:v=>de(v,v<10?1:0)+' m',m:v=>v,n:v=>v,idx:v=>(+v+1)+' / '+FAM[S.fam].count};
+function label(id){$(id+'V').textContent=FMT[id](S[id])}
+let rebuildTimer=0;const rebuild=()=>{clearTimeout(rebuildTimer);rebuildTimer=setTimeout(()=>{buildSolid()},90)};
+for(const id of Object.keys(FMT)){const el=$(id);if(id==='frame'){el.min=0;el.max=FRAMES.length-1}el.value=id==='frame'?frameIdx(S[id]):LOG[id]?toPos(id,S[id]):S[id];el.addEventListener('input',()=>{S[id]=id==='frame'?FRAMES[+el.value]:LOG[id]?fromPos(id,+el.value):+el.value;
+ if(id==='m'||id==='n'){limitMN(id);rebuild()}else if(id==='idx'||id==='reach')rebuild();else if(id==='size'){leaveViews();place();updateInfo();S.dist=Math.min(Math.max(S.dist,rad*2.8),half()-.2);$('roomV2').textContent=roomInfo()}
+ else if(id==='room')roomChanged();
+ label(id);dirty=true})}
+function roomChanged(){leaveViews();Sound.roomW=S.room;Sound.sea=!!S.scene;Sound.apply();S.dist=Math.min(S.dist,half()-.2);
+ const H=ceil()-.15;$('eye').max=H;S.eye=Math.min(S.eye,H);label('eye');if(solid){place();updateInfo()}$('roomV2').textContent=roomInfo();$('rowRoom').hidden=!!S.scene;$('seaRows').hidden=!S.scene}
+const roomInfo=()=>{if(S.scene)return 'Im Freien: fast ohne Hall';const r=Sound.room();return `Höhe ${de(ceil(),1)} m · Nachhall ${de(r.rt,1)} s`+(typeof rad==='number'&&S.size/2>rad+.01?` · Körper auf ${de(rad*2,2)} m verkleinert`:'')};
+function limitMN(changed){const max=FAM[S.fam].mn;
+ while(Tnum(S.m,S.n)>max){if(changed==='n'&&S.m>1)S.m--;else if(S.n>0)S.n--;else S.m--}
+ $('m').value=S.m;$('n').value=S.n;label('m');label('n')}
+function famUI(){const f=FAM[S.fam];$('rowIdx').hidden=!!f.mn;$('rowMN').hidden=!f.mn;
+ if(f.mn)limitMN('m');else{$('idx').max=f.count-1;S.idx=Math.min(S.idx,f.count-1);$('idx').value=S.idx;label('idx')}
+ document.querySelectorAll('[data-fam]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.fam===S.fam))}
+for(const k in FAM){const b=document.createElement('button');b.textContent=FAM[k].label;b.dataset.fam=k;
+ b.onclick=()=>{S.fam=k;S.idx=0;famUI();buildSolid()};$('fams').appendChild(b)}
+document.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>{const n=FAM[S.fam].count;S.idx=(S.idx+ +b.dataset.step+n)%n;$('idx').value=S.idx;label('idx');buildSolid()});
+// Reiter: Der aktive ist hervorgehoben; nochmals antippen, ✕, Escape oder ein Tippen ins Bild schließt das Menü
+const openPanel=()=>document.querySelector('.panel:not([hidden])');
+function showPanel(id){document.querySelectorAll('.panel').forEach(p=>p.hidden=p.id!==id);document.querySelectorAll('[data-panel]').forEach(b=>b.setAttribute('aria-expanded',b.dataset.panel===id));dirty=true;if(id&&!S.dir)drawWave();showControls()}
+document.querySelectorAll('[data-panel]').forEach(b=>{const p=$(b.dataset.panel),h=document.createElement('div'),t=document.createElement('b'),x=document.createElement('button');
+ h.className='ph';t.textContent=b.textContent;x.textContent='✕';x.setAttribute('aria-label','Menü schließen');x.onclick=()=>{showPanel('');b.focus({preventScroll:true})};h.append(t,x);p.prepend(h);
+ b.setAttribute('aria-controls',p.id);b.setAttribute('aria-expanded',false);b.onclick=()=>showPanel(p.hidden?p.id:'')});
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.defaultPrevented&&!$('about').open&&openPanel())showPanel('')});
+$('quality').value=quality;$('quality').onchange=e=>{quality=e.target.value;try{localStorage.setItem(QKEY,quality)}catch(x){}setLite(quality==='auto'?touchDevice:quality==='lite')};
+$('fmode').onchange=e=>{S.fmode=+e.target.value;dirty=true};
+$('col').onchange=e=>{S.col=+e.target.value;$('rowPal').hidden=![2,4,6,7].includes(S.col);$('rowHue').hidden=S.col!==1;$('dashRows').hidden=S.col<3;dirty=true};
+$('rule').onchange=e=>{S.rule=+e.target.value;$('rowReach').hidden=!S.rule;$('rowDash').hidden=!!S.rule;buildSolid();dirty=true};
+const waveUI=()=>{$('rowWave').hidden=$('rowWaveCv').hidden=!!S.dir;if(!S.dir)drawWave()};
+$('dir').onchange=e=>{S.dir=+e.target.value;waveUI();dirty=true};
+$('wave').onchange=e=>{S.wave=+e.target.value;drawWave();dirty=true};
+for(const k in Sound.vol){const el=$('v_'+k);el.value=Sound.vol[k];el.oninput=()=>{Sound.vol[k]=+el.value;Sound.apply()}}
+$('hall').value=Sound.hall;$('hallV').textContent=Math.round(Sound.hall*100)+' %';
+$('hall').oninput=e=>{Sound.hall=+e.target.value;$('hallV').textContent=Math.round(Sound.hall*100)+' %';Sound.apply();$('roomV2').textContent=roomInfo()};
+$('amb').onchange=e=>{S.amb=e.target.value;dirty=true};
+$('ped').onchange=e=>{leaveViews();S.ped=+e.target.value;roomChanged();dirty=true};
+$('scene').onchange=e=>{S.scene=+e.target.value;if(S.scene===1&&Sound.vol.waves<.3){Sound.vol.waves=.8;Sound.vol.stream=0;$('v_waves').value=.8;$('v_stream').value=0}roomChanged();dirty=true};
+$('birds').onchange=e=>{S.birds=e.target.checked;dirty=true};
+$('people').onchange=e=>{S.people=e.target.checked;dirty=true};
+$('sound').onchange=e=>e.target.checked?Sound.start():Sound.stop();
+
+$('reset').onclick=()=>restart('');
+try{const g=localStorage.getItem(STORE+'-grund');if(g){localStorage.removeItem(STORE+'-grund');setTimeout(()=>toast('Neu gestartet. Überlast bei: '+g),600)}}catch(e){}
+// Kreis und Mauszeiger verschwinden bei Ruhe
+let idleT=0;const active=()=>{document.body.classList.remove('idle');clearTimeout(idleT);idleT=setTimeout(()=>document.body.classList.add('idle'),2800)};
+['pointermove','pointerdown','keydown','wheel'].forEach(k=>addEventListener(k,active,{passive:true,capture:true}));active();
+// Ruhe im Bild: Reiter, Knöpfe und Name verschwinden nach einigen Sekunden, solange kein Menü offen ist.
+// Zurück kommen sie nur durch Tippen in die obersten oder untersten rund 2 cm (oder mit der Tabulatortaste).
+const about=$('about');let calmT=0;const hinted={flight:false};
+const EDGE=touchDevice?120:80,atEdge=y=>{const e=Math.min(EDGE,innerHeight*.22);return y<e||y>innerHeight-e};
+function calm(){clearTimeout(calmT);if(openPanel()||about.open)return;document.body.classList.add('calm');
+ try{if(!localStorage.getItem(STORE+'-rand')){localStorage.setItem(STORE+'-rand','1');toast('Menü: ganz oben oder ganz unten tippen')}}catch(e){}}
+// Dasselbe Tippen, das die Knöpfe zurückholt, darf keinen davon auslösen.
+let shownAt=-1e9;
+document.addEventListener('click',e=>{if(e.detail&&performance.now()-shownAt<450&&e.target.closest('nav,#reset,#fs')){e.preventDefault();e.stopPropagation()}},true);
+function showControls(){if(document.body.classList.contains('calm'))shownAt=performance.now();document.body.classList.remove('calm');clearTimeout(calmT);calmT=setTimeout(calm,4000)}
+addEventListener('keydown',e=>{if(e.key==='Tab')showControls()},true);
+for(const e of[document.querySelector('nav'),$('reset'),$('fs')])for(const k of['pointerdown','focusin'])e.addEventListener(k,()=>showControls());
+// Vollbild (nicht jeder Browser und nicht jede Einbettung erlaubt es)
+const noFS=()=>toast('Vollbild ist hier gesperrt. Am Computer hilft oft die Taste F11.');
+$('fs').onclick=()=>{const d=document,e=d.documentElement;if(d.fullscreenElement){d.exitFullscreen();return}
+ if(!e.requestFullscreen||!d.fullscreenEnabled){noFS();return}e.requestFullscreen().catch(noFS)};
+document.addEventListener('fullscreenchange',()=>{$('fs').textContent=document.fullscreenElement?'⛶ Beenden':'⛶ Vollbild';dirty=true});
+// ── 5c: Presets (im Browser gespeichert; „Werk“ ist fest eingebaut) ──
+const PKEY=STORE+'-presets';
+let presets=[];try{presets=JSON.parse(localStorage.getItem(PKEY))||[]}catch(e){}
+const storePresets=()=>{try{localStorage.setItem(PKEY,JSON.stringify(presets))}catch(e){toast('Dieser Browser speichert gerade nicht.')}};
+function syncUI(){
+ for(const id of Object.keys(FMT)){$(id).value=id==='frame'?frameIdx(S[id]):LOG[id]?toPos(id,S[id]):S[id]}
+ for(const id of['col','rule','dir','wave','amb','scene','ped','fmode'])$(id).value=S[id];
+ $('people').checked=S.people;$('birds').checked=S.birds;
+ $('rowHue').hidden=S.col!==1;$('rowPal').hidden=![2,4,6,7].includes(S.col);$('dashRows').hidden=S.col<3;$('rowReach').hidden=!S.rule;$('rowDash').hidden=!!S.rule;
+ for(const k in Sound.vol)$('v_'+k).value=Sound.vol[k];$('hall').value=Sound.hall;$('hallV').textContent=Math.round(Sound.hall*100)+' %';
+ waveUI();famUI();for(const id of Object.keys(FMT))label(id)}
+function applyPreset(p){stopSwing();leaveViews();restore(JSON.parse(JSON.stringify(p)));syncUI();buildSolid();roomChanged();syncUI();dirty=true}
+let before=null; // Zustand vor dem letzten Einfügen
+function presetUI(){const box=$('presets');box.textContent='';
+ const chip=(name,p,del)=>{const w=document.createElement('span');w.className='chip';const b=document.createElement('button');b.textContent=name;b.onclick=()=>{applyPreset(p);toast(name+' geladen')};w.appendChild(b);
+  if(del){const x=document.createElement('button');x.textContent='✕';x.setAttribute('aria-label',name+' löschen');x.onclick=del;w.appendChild(x)}box.appendChild(w)};
+ chip('Werk 1',FACTORY);chip('Werk 2',FACTORY2);chip('Werk 3',FACTORY3);chip('Werk 4',FACTORY4);
+ if(before)chip('↶ Vorheriges',before);
+ presets.forEach((p,i)=>chip('Preset '+p.nr,p.data,()=>{presets.splice(i,1);storePresets();presetUI()}))}
+$('save').onclick=()=>{const nr=presets.reduce((m,p)=>Math.max(m,p.nr),0)+1;
+ presets.push({nr,data:JSON.parse(JSON.stringify(snapshot()))});storePresets();presetUI();toast('Als Preset '+nr+' gespeichert')};
+presetUI();
+// ── 5d: Teilen und Einfügen ────────────────────────────────────────
+// Auf GitHub Pages läuft die App unter eigener Adresse: Dort trägt der Link das Preset gleich mit.
+const HOSTED=/\.github\.io$/.test(location.hostname)||!!document.querySelector('link[rel=manifest]');
+const APP_URL=HOSTED?location.origin+location.pathname.replace(/index\.html$/,''):'https://claude.ai/artifact/A8fP7U7ExiYw68iMxmnquf';
+const send=(text,url,ok)=>{if(HOSTED&&touchDevice&&navigator.share)navigator.share({title:'Lichtkörper',text,url}).catch(e=>{if(e.name!=='AbortError')copyText(text+'\n'+url,ok)});else copyText(text+'\n'+url,ok)};
+// Preset-Code „LK1.<Daten>.<Prüfsumme>“. Die Reihenfolge der Felder darf sich nie ändern;
+// neue Regler hinten anhängen, dann bleiben alte Codes lesbar.
+const CODE_KEYS=['fam','idx','m','n','size','frame','led','bright','glow','refl','az','dist','eye','pitch','col','hue','dash','rule','reach','spiral','speed','dir','trail','pal','fmode','fstr','fshift','kick','drift','bpm','brake','room','amb','scene','ped','birds','people','bounce','wave','tint'];
+const CODE_VOL=['birds','stream','waves','rain'];
+const checksum=t=>{let h=2166136261;for(const c of t)h=Math.imul(h^c.charCodeAt(0),16777619);return(h>>>0).toString(36).padStart(7,'0')};
+const short=v=>typeof v==='number'?+v.toPrecision(5):typeof v==='boolean'?+v:v;
+function encodePreset(d){const a=[...CODE_KEYS.map(k=>short(d.S[k])),CODE_VOL.map(k=>short(d.vol[k])),short(d.hall)];
+ const t=btoa(JSON.stringify(a)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');return'LK1.'+t+'.'+checksum(t)}
+// Fremde Werte nie ungeprüft übernehmen: Typ, Auswahl und Reglerbereich müssen passen
+function cleanPreset(d){
+ if(!d||typeof d!=='object'||!d.S||typeof d.S!=='object')return null;
+ const o=JSON.parse(JSON.stringify(FACTORY)),num=(v,a,b,def)=>typeof v==='number'&&isFinite(v)?clamp(v,a,b):def;let known=0;
+ for(const k of CODE_KEYS){let v=d.S[k];if(v===undefined)continue;known++;const def=o.S[k];
+  if(k==='fam')o.S[k]=Object.keys(FAM).includes(v)?v:def;
+  else if(k==='amb')o.S[k]=[...$('amb').options].some(x=>x.value===v)?v:def;
+  else if(typeof def==='boolean')o.S[k]=!!v;
+  else if($(k)?.tagName==='SELECT')o.S[k]=[...$(k).options].some(x=>+x.value===v)?v:def;
+  else if(k==='az')o.S[k]=num(v,-1e4,1e4,def);else if(k==='pitch')o.S[k]=num(v,-1,1,def);else if(k==='dist')o.S[k]=num(v,.1,200,def);else if(k==='eye')o.S[k]=num(v,.12,100,def);
+  else if(k==='frame')o.S[k]=num(v,0,200,def);else if(k==='idx')o.S[k]=Math.round(num(v,0,1e4,0));
+  else{if(k==='reach'&&!d.v&&typeof v==='number')v+=3;const r=LOG[k]||[+$(k).min,+$(k).max];o.S[k]=num(v,r[0],r[1],def);if(['m','n','reach','pal','spiral','bounce'].includes(k))o.S[k]=Math.round(o.S[k])}}
+ if(known<3)return null;
+ const f=FAM[o.S.fam];if(!f.mn)o.S.idx=Math.min(o.S.idx,f.count-1);
+ for(const k of CODE_VOL)o.vol[k]=num(d.vol?.[k],0,1.5,o.vol[k]);o.hall=num(d.hall,0,2.5,o.hall);return o}
+// Sucht den Code in beliebigem Text (ganze Nachricht, Zeilenumbrüche) oder liest das alte Textformat
+function decodePreset(text){
+ const flat=text.replace(/\s+/g,''),m=flat.match(/LK1\.([A-Za-z0-9_-]+)\.([a-z0-9]{7})/);
+ try{
+  if(m){if(checksum(m[1])!==m[2])return{error:'Der Code ist unvollständig oder verändert. Bitte noch einmal ganz kopieren.'};
+   const a=JSON.parse(atob(m[1].replace(/-/g,'+').replace(/_/g,'/'))),n=CODE_KEYS.length,S={},vol={};
+   CODE_KEYS.forEach((k,i)=>S[k]=a[i]);CODE_VOL.forEach((k,i)=>vol[k]=a[n]?.[i]);
+   const data=cleanPreset({v:2,S,vol,hall:a[n+1]});if(data)return{data}}
+  else if(/LK1\./.test(flat))return{error:'Der Code ist unvollständig. Bitte die ganze Nachricht kopieren.'};
+  else{const i=text.indexOf('{'),j=text.lastIndexOf('}');if(i>=0&&j>i){const data=cleanPreset(JSON.parse(text.slice(i,j+1).replace(/[“”„]/g,'"')));if(data)return{data}}}
+ }catch(e){}
+ return{error:'Darin steckt kein Lichtkörper-Preset.'}}
+const optionText=(id,v)=>([...$(id).options].find(o=>o.value===String(v))?.textContent||'').replace(/ \(.*/,'');
+function describe(d){const f=FAM[d.S.fam];return[f.mn?`${f.label} (${d.S.m}, ${d.S.n})`:f.make(d.S.idx).name,optionText('scene',d.S.scene),optionText('amb',d.S.amb)].join(' · ')}
+// Kopieren mit Ausweichfeld, falls der Browser die Zwischenablage sperrt
+function copyText(t,ok){const fallback=()=>{const a=$('code');a.hidden=false;a.value=t;a.focus();a.select();let done=false;try{done=document.execCommand('copy')}catch(e){}
+  if(done){a.hidden=true;toast(ok)}else{a.scrollIntoView({block:'nearest'});toast('Bitte den markierten Text kopieren.')}};
+ if(navigator.clipboard?.writeText)navigator.clipboard.writeText(t).then(()=>{$('code').hidden=true;toast(ok)},fallback);else fallback()}
+$('sharePreset').onclick=()=>{const d=snapshot();if(HOSTED){send(`Lichtkörper-Preset: ${describe(d)}`,APP_URL+'#'+encodePreset(d),'Link kopiert. Er öffnet die App gleich mit deinem Preset.');return}
+ copyText(`Lichtkörper-Preset: ${describe(d)}\n\n${encodePreset(d)}\n\nSo geht’s: ${APP_URL} öffnen, „Raum“ und „Preset einfügen“ wählen, diese Nachricht hineinkopieren.`,'Preset kopiert. Jetzt in eine Nachricht einfügen.')};
+$('shareApp').onclick=()=>send('Lichtkörper: begehbare Spiegelkörper, in denen sich Licht bis ins Unendliche fortsetzt.',APP_URL,'Link zur App kopiert. Jetzt in eine Nachricht einfügen.');
+const readPaste=()=>{const t=$('pasteText').value.trim(),r=t?decodePreset(t):{};$('pasteGo').disabled=!r.data;
+ $('pasteInfo').textContent=r.data?'Erkannt: '+describe(r.data)+'. Enter lädt es.':r.error||'Du kannst die ganze Nachricht einfügen, der Code wird darin gefunden.';return r.data};
+const openPaste=on=>{$('pasteBox').hidden=!on;$('pastePreset').setAttribute('aria-expanded',on);if(on){$('pasteText').value='';readPaste();$('pasteText').focus()}};
+function loadPasted(){const d=readPaste();if(!d)return;before=JSON.parse(JSON.stringify(snapshot()));openPaste(false);applyPreset(d);presetUI();toast('Geladen. Mit „Speichern“ behältst du es.')}
+$('pastePreset').onclick=()=>openPaste($('pasteBox').hidden);
+$('pasteText').oninput=readPaste;$('pasteGo').onclick=loadPasted;
+$('pasteText').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();loadPasted()}else if(e.key==='Escape'){e.preventDefault();openPaste(false)}};
+// Über die App; der Quelltext liegt als eigene Datei neben der Seite
+let source='';
+$('aboutBtn').onclick=()=>{about.showModal();about.scrollTop=0;if(!source)fetch('quelltext.txt').then(r=>r.ok?r.text():'').then(t=>{source=t;$('copySource').hidden=!t}).catch(()=>{})};
+$('aboutClose').onclick=()=>about.close();about.addEventListener('close',()=>showControls());about.onclick=e=>{if(e.target===about)about.close()};
+$('copySource').onclick=()=>navigator.clipboard?.writeText(source).then(()=>{$('copySource').textContent='Quelltext kopiert'},()=>{$('copySource').textContent='Kopieren ist hier gesperrt'});
+// ── 5e: Start ──────────────────────────────────────────────────────
+People.init();$('col').value=S.col;$('wave').value=S.wave;waveUI();$('fmode').value=S.fmode;$('rowPal').hidden=S.col!==2&&S.col!==4;$('rule').value=S.rule;$('rowReach').hidden=!S.rule;$('rowDash').hidden=!!S.rule;$('dir').value=S.dir;$('amb').value=S.amb;$('scene').value=S.scene;$('ped').value=S.ped;$('people').checked=S.people;$('birds').checked=S.birds;
+$('rowHue').hidden=S.col!==1;$('dashRows').hidden=S.col<3;famUI();for(const id of Object.keys(FMT))label(id);
+buildSolid();roomChanged();requestAnimationFrame(loop);showControls();
+// Preset aus dem Link übernehmen (nur unter eigener Adresse)
+function fromLink(){if(!HOSTED||!location.hash.includes('LK1.'))return;const r=decodePreset(decodeURIComponent(location.hash.slice(1)));history.replaceState(null,'',location.pathname);
+ if(!r.data){toast(r.error);return}before=JSON.parse(JSON.stringify(snapshot()));applyPreset(r.data);presetUI();toast('Geteiltes Preset geladen')}
+fromLink();addEventListener('hashchange',fromLink);
+if(HOSTED&&'serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+window.APP={S,buildSolid,famUI,tap,render,camera,get flight(){return flight},get view(){return view},roomChanged,frameState,get solid(){return solid},stop(){S.people=false}};
