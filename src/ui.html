@@ -83,7 +83,7 @@ header,nav,#reset,#fs{transition:opacity .5s,visibility 0s}
  <label class="row">Kurve Z<input type="range" id="kz" min="-100" max="100" step="1"><output id="kzV"></output></label>
  <div class="step"><button id="straight">Wieder gerade</button></div>
  <label class="row">Tunnel zeigen<select id="mark"><option value="0">Aus</option><option value="1">Nach Seitenzahl färben</option></select><output></output></label>
- <label class="row">Tunnelwände<select id="wall"><option value="0">Spiegel</option><option value="1">Deckend, grün</option><option value="2">Deckend, Regenbogen</option></select><output></output></label>
+ <label class="row">Tunnelwände<select id="wall"><option value="0">Spiegel</option><option value="1">Deckend, grün</option><option value="2">Deckend, Regenbogen</option><option value="3">Deckend, Strecke</option></select><output></output></label>
  <label class="row">Farbfolge<input type="range" id="span" min="2" max="64" step="1"><output id="spanV"></output></label>
  <p id="ringInfo" class="note"></p>
 </section>
@@ -157,7 +157,7 @@ header,nav,#reset,#fs{transition:opacity .5s,visibility 0s}
  <li><b>Tippe auf den Körper</b>, dann in den Kreis: Du tauchst ein. Noch ein Tippen weckt dich wieder auf.</li>
  <li>Im Körper: <b>Zwei Finger auf oder zu</b> ändern das Tempo, <b>zwei Finger drehen</b> dreht das Bild. Zwei Finger auflegen hält die Drehung an.</li>
  <li>Nach ein paar Sekunden bleibt nur das Bild. <b>Tippe ganz oben oder ganz unten</b>, dann kommen Menü und Knöpfe zurück, auch mitten im Flug.</li>
- <li>Unter <b>Körper</b> kippen die drei Regler <b>Kurve</b> die Spiegel minimal, dann biegen sich die Tunnel. <b>Tunnel zeigen</b> färbt die Flächen mit Gegenfläche: je mehr Seiten, desto satter. <b>Tunnelwände</b> macht alles außer den beiden Endflächen eines Tunnels deckend, auf Wunsch mit Regenbogenfolge in Flugrichtung. Bei deckenden Wänden werden die beiden Endspiegel für die Kurve wirklich gekippt, gerastert auf 180° ÷ m: Dann schließt sich der Gang nach 2m Abteilen zu einem exakten Ring.</li>
+ <li>Unter <b>Körper</b> kippen die drei Regler <b>Kurve</b> die Spiegel minimal, dann biegen sich die Tunnel. <b>Tunnel zeigen</b> färbt die Flächen mit Gegenfläche: je mehr Seiten, desto satter. <b>Tunnelwände</b> macht alles außer den beiden Endflächen eines Tunnels deckend, auf Wunsch mit Regenbogenfolge in Flugrichtung. Bei deckenden Wänden werden die beiden Endspiegel für die Kurve wirklich gekippt, gerastert auf 180° ÷ m: Dann schließt sich der Gang nach 2m Abteilen zu einem exakten Ring. <b>Deckend, Strecke</b> führt auf und ab, links und rechts, bergab schneller. Berührst du eine Wand, wird alles wieder Spiegel: Fliege möglichst gerade durch ein <b>oranges Tor</b>, um zurückzukommen.</li>
  <li>Unter <b>Körper, Licht und Raum</b> stellst du alles ein. Gefällt dir etwas, speichere es oder schick es mit „Preset teilen“ weiter.</li></ul>
  <h3>Frei zum Weiterdenken</h3>
  <p>Lichtkörper ist Open Source. Nimm die Ideen, verändere sie, bau etwas Eigenes daraus und gib es weiter. Und vor allem: Hab viel Spaß damit!</p>

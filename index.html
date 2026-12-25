@@ -87,7 +87,7 @@ header,nav,#reset,#fs{transition:opacity .5s,visibility 0s}
  <label class="row">Kurve Z<input type="range" id="kz" min="-100" max="100" step="1"><output id="kzV"></output></label>
  <div class="step"><button id="straight">Wieder gerade</button></div>
  <label class="row">Tunnel zeigen<select id="mark"><option value="0">Aus</option><option value="1">Nach Seitenzahl färben</option></select><output></output></label>
- <label class="row">Tunnelwände<select id="wall"><option value="0">Spiegel</option><option value="1">Deckend, grün</option><option value="2">Deckend, Regenbogen</option></select><output></output></label>
+ <label class="row">Tunnelwände<select id="wall"><option value="0">Spiegel</option><option value="1">Deckend, grün</option><option value="2">Deckend, Regenbogen</option><option value="3">Deckend, Strecke</option></select><output></output></label>
  <label class="row">Farbfolge<input type="range" id="span" min="2" max="64" step="1"><output id="spanV"></output></label>
  <p id="ringInfo" class="note"></p>
 </section>
@@ -161,7 +161,7 @@ header,nav,#reset,#fs{transition:opacity .5s,visibility 0s}
  <li><b>Tippe auf den Körper</b>, dann in den Kreis: Du tauchst ein. Noch ein Tippen weckt dich wieder auf.</li>
  <li>Im Körper: <b>Zwei Finger auf oder zu</b> ändern das Tempo, <b>zwei Finger drehen</b> dreht das Bild. Zwei Finger auflegen hält die Drehung an.</li>
  <li>Nach ein paar Sekunden bleibt nur das Bild. <b>Tippe ganz oben oder ganz unten</b>, dann kommen Menü und Knöpfe zurück, auch mitten im Flug.</li>
- <li>Unter <b>Körper</b> kippen die drei Regler <b>Kurve</b> die Spiegel minimal, dann biegen sich die Tunnel. <b>Tunnel zeigen</b> färbt die Flächen mit Gegenfläche: je mehr Seiten, desto satter. <b>Tunnelwände</b> macht alles außer den beiden Endflächen eines Tunnels deckend, auf Wunsch mit Regenbogenfolge in Flugrichtung. Bei deckenden Wänden werden die beiden Endspiegel für die Kurve wirklich gekippt, gerastert auf 180° ÷ m: Dann schließt sich der Gang nach 2m Abteilen zu einem exakten Ring.</li>
+ <li>Unter <b>Körper</b> kippen die drei Regler <b>Kurve</b> die Spiegel minimal, dann biegen sich die Tunnel. <b>Tunnel zeigen</b> färbt die Flächen mit Gegenfläche: je mehr Seiten, desto satter. <b>Tunnelwände</b> macht alles außer den beiden Endflächen eines Tunnels deckend, auf Wunsch mit Regenbogenfolge in Flugrichtung. Bei deckenden Wänden werden die beiden Endspiegel für die Kurve wirklich gekippt, gerastert auf 180° ÷ m: Dann schließt sich der Gang nach 2m Abteilen zu einem exakten Ring. <b>Deckend, Strecke</b> führt auf und ab, links und rechts, bergab schneller. Berührst du eine Wand, wird alles wieder Spiegel: Fliege möglichst gerade durch ein <b>oranges Tor</b>, um zurückzukommen.</li>
  <li>Unter <b>Körper, Licht und Raum</b> stellst du alles ein. Gefällt dir etwas, speichere es oder schick es mit „Preset teilen“ weiter.</li></ul>
  <h3>Frei zum Weiterdenken</h3>
  <p>Lichtkörper ist Open Source. Nimm die Ideen, verändere sie, bau etwas Eigenes daraus und gib es weiter. Und vor allem: Hab viel Spaß damit!</p>
@@ -1013,7 +1013,10 @@ vec3 ledRoom(){return uColMode==1?mix(vec3(1),hsv(uHue),.7)*.8:vec3(.75,.8,.85);
 // ── 2b: Spiegelinneres (Strahlverfolgung im konvexen Körper) ───────
 const INNER=`
 uniform sampler2D uFace,uEdge,uGuess;
-uniform vec3 uBend; uniform int uMark, uWall; uniform ivec2 uEnd; uniform vec4 uM0, uM1; uniform int uCell; uniform float uSpan; uniform float uTint; uniform float uW,uB,uPix,uRefl,uBright,uGlow; uniform int uBounce; uniform float uCut;
+uniform vec3 uBend; uniform int uMark, uWall; uniform ivec2 uEnd; uniform vec4 uM0, uM1; uniform int uCell; uniform float uSpan;
+// Strecke: jede Fuge j hat ihre eigene Spiegelebene (abwechselnd auf Endfläche 0 und 1), Muster wiederholt sich
+uniform vec4 uJ[48]; uniform ivec2 uGate;
+vec4 joint(int j){return uJ[j-48*int(floor(float(j)/48.))];} uniform float uTint; uniform float uW,uB,uPix,uRefl,uBright,uGlow; uniform int uBounce; uniform float uCut;
 vec4 tx(sampler2D s,int i){return texelFetch(s,ivec2(i&1023,i>>10),0);}
 // Krümmung: Die Flächen bleiben, wo sie sind, nur gespiegelt wird minimal gekippt. Gegenüber liegende
 // Spiegel sind dadurch nicht mehr parallel. Würde der Strahl hinausführen, gilt die gerade Spiegelung.
@@ -1024,7 +1027,7 @@ vec3 markCol(float s){return mix(vec3(.35),vec3(.0,1.,.55),s);}
 // sind sie wirklich gegeneinander gekippt (Keil), die Zelle liegt dabei ganz im Körper. Die Farbe folgt der
 // fortlaufenden Nummer des Abteils; bei Winkel 180°/m schließt sich der Ring nach 2m Abteilen exakt.
 vec3 wallCol(float s,vec3 v,vec3 n,float side){
- vec3 c=uWall==2?pow(hsv(s/uSpan),vec3(2.2)):markCol(side);
+ vec3 c=uWall>=2?pow(hsv(s/uSpan),vec3(2.2)):markCol(side);
  return c*(.10+.16*abs(dot(v,n))+.12*max(dot(n,vec3(.33,.79,.52)),0.));}
 int guess(vec3 d){vec3 a=abs(d);int s;vec2 uv;
  if(a.x>=a.y&&a.x>=a.z){s=d.x>0.?0:1;uv=d.yz/a.x;}else if(a.y>=a.z){s=d.y>0.?2:3;uv=d.xz/a.y;}else{s=d.z>0.?4:5;uv=d.xy/a.z;}
@@ -1072,16 +1075,17 @@ vec3 dashes(vec3 q,int edge,float fp){
  // zwei Wege auf derselben Kante: hell, wo genau einer leuchtet
  return A*(1.-min(max(B.r,max(B.g,B.b)),1.)*.85)+B*(1.-min(max(A.r,max(A.g,A.b)),1.)*.85);}
 vec3 traceInner(vec3 p,vec3 v,float len){
- vec3 col=vec3(0),thr=vec3(1);int cell=uCell;
+ vec3 col=vec3(0),thr=vec3(1);int cell=uCell;bool gated=false;
  for(int b=0;b<uBounce;b++){
   float pv=dot(p,v);float t=-pv+sqrt(max(pv*pv-dot(p,p)+1.0001,0.));
   vec3 q=p+v*t;int f=walk(q,guess(q));vec4 pl;
   for(int k=0;k<12;k++){pl=tx(uFace,f*2);float den=dot(pl.xyz,v);if(den<=1e-7)break;
    t=(pl.w-dot(pl.xyz,p))/den;q=p+v*t;int g=walk(q,f);if(g==f)break;f=g;}
   pl=tx(uFace,f*2);bool mir=false;
-  if(uWall>0){float d0=dot(uM0.xyz,v),d1=dot(uM1.xyz,v);
-   if(d0>1e-7){float t2=max((uM0.w-dot(uM0.xyz,p))/d0,0.);if(t2<=t+1e-5){t=t2;f=uEnd.x;pl=uM0;mir=true;}}
-   if(d1>1e-7){float t2=max((uM1.w-dot(uM1.xyz,p))/d1,0.);if(t2<=t+1e-5){t=t2;f=uEnd.y;pl=uM1;mir=true;}}
+  vec4 M0=uM0,M1=uM1;if(uWall==3){M0=joint(cell+(cell&1));M1=joint(cell+1-(cell&1));}
+  if(uWall>0){float d0=dot(M0.xyz,v),d1=dot(M1.xyz,v);
+   if(d0>1e-7){float t2=max((M0.w-dot(M0.xyz,p))/d0,0.);if(t2<=t+1e-5){t=t2;f=uEnd.x;pl=M0;mir=true;}}
+   if(d1>1e-7){float t2=max((M1.w-dot(M1.xyz,p))/d1,0.);if(t2<=t+1e-5){t=t2;f=uEnd.y;pl=M1;mir=true;}}
    q=p+v*t;}
   len+=t;
   int edge;float e=edgeDist(q,f,edge);e=mir?abs(e):max(e,0.); // der gekippte Spiegel ragt über die Fläche hinaus
@@ -1093,8 +1097,10 @@ vec3 traceInner(vec3 p,vec3 v,float len){
   if(mk>0.){lc=mix(lc,markCol(mk)*max(lc.r,max(lc.g,lc.b))*1.3,mk);col+=thr*markCol(mk)*mk*.022;}
   col+=thr*lc*uBright*(cov*part+uGlow*.16*exp(-e/(uW*3.+.004+max(uGlow-1.,0.)*.011)));
   int odd=cell&1;
-  if(uWall>0&&!mir){float a0=max(uM0.w-dot(uM0.xyz,q),0.),a1=max(uM1.w-dot(uM1.xyz,q),0.),x=a0/max(a0+a1,1e-6);
+  if(uWall>0&&!mir){float a0=max(M0.w-dot(M0.xyz,q),0.),a1=max(M1.w-dot(M1.xyz,q),0.),x=a0/max(a0+a1,1e-6);
    col+=sqrt(thr)*wallCol(float(cell)+(odd==0?x:1.-x),v,pl.xyz,tx(uFace,f*2+1).z)*(1.-cov*part);break;}
+  // Wegweiser nach dem Verlassen der Strecke: orange = hier durch, blau = Gegenrichtung
+  if(!gated&&(f==uGate.x||f==uGate.y)){gated=true;col+=thr*(f==uGate.x?vec3(.75,.24,0.):vec3(0.,.08,.45));} // nur das erste Tor im Blick
   if(mir)cell+=(f==uEnd.y?1:-1)*(odd==0?1:-1);
   // Verlust je Spiegelung, leicht grünlich-kühl (Glas + Metallschicht)
   thr*=(1.-cov*part)*uRefl*mix(vec3(.91,.985,.975),uTint>0.?vec3(1.,.90,.70):vec3(.70,.90,1.),abs(uTint));
@@ -1514,11 +1520,27 @@ function wedge(T){const key=[solid.name,T,S.kx,S.ky,S.kz].join();if(key===wedgeK
  const planes=T.map(i=>{if(!m)return{n:solid.P[i].n,d:solid.P[i].d};const n=V3.norm(V3.add(solid.P[i].n,V3.mul(w,h/mag)));
   return{n,d:Math.min(...solid.f[i].map(v=>V3.dot(n,solid.v[v])))}});
  wedgeKey=key;return wedgeVal={of:solid,m,planes}}
+// Strecke: an jeder Fuge eine eigene Kippung, mal nach links oder rechts, mal auf oder ab (48 Fugen, dann von vorn)
+const TRACK=48,bendAt=j=>{const k=2*Math.PI*(((j%TRACK)+TRACK)%TRACK)/TRACK;return[.034*Math.sin(2*k),.034*Math.sin(3*k+1)]};
+let trackKey='',trackVal=null;
+function track(T){const key=solid.name+T;if(key===trackKey&&trackVal.of===solid)return trackVal;
+ const a=solid.P[T[0]].n,e1=V3.norm(V3.cross(a,Math.abs(a[1])<.9?[0,1,0]:[1,0,0])),e2=V3.cross(a,e1);
+ const joints=[...Array(TRACK).keys()].map(j=>{const[x,y]=bendAt(j),i=T[j&1],n=V3.norm(V3.add(solid.P[i].n,V3.add(V3.mul(e1,Math.tan(x)),V3.mul(e2,Math.tan(y)))));
+  return{n,d:Math.min(...solid.f[i].map(v=>V3.dot(n,solid.v[v])))}});
+ trackKey=key;return trackVal={of:solid,joints,data:new Float32Array(joints.flatMap(p=>[...p.n,p.d]))}}
+const jointAt=(Y,j)=>Y.joints[((j%TRACK)+TRACK)%TRACK];
+// bergauf langsamer, bergab schneller
+const pace3=cell=>1-.45*bendAt(cell)[1]/.034;
 let view0=[0,0,1],ringText='';
-function ringInfo(W){const t=!S.wall?'':!W?'Dieser Körper hat keinen Tunnel.':W.m?`Ring aus ${2*W.m} Abteilen, Winkel ${(180/W.m).toFixed(2).replace('.',',')}°`:'Gerade Röhre';
+function ringInfo(W){const t=!S.wall?'':!W?'Dieser Körper hat keinen Tunnel.':S.wall===3?`Strecke aus ${TRACK} Abteilen, dann von vorn`:W.m?`Ring aus ${2*W.m} Abteilen, Winkel ${(180/W.m).toFixed(2).replace('.',',')}°`:'Gerade Röhre';
  if(t!==ringText){ringText=t;$('ringInfo').textContent=t}}
 function wallUniforms(p){const T=S.wall?(flight?flight.tunnel:tunnelFor(view0)):null,W=T&&wedge(T);ringInfo(W);
- gl.uniform1i(p.u('uWall'),W?S.wall:0);if(!W)return;
+ const lost=!!(T&&S.wall===3&&flight&&flight.lost);
+ // abseits der Strecke spiegelt wieder alles; die Tore zurück leuchten
+ gl.uniform1i(p.u('uWall'),W&&!lost?S.wall:0);gl.uniform2i(p.u('uGate'),lost?T[(flight.cell+1)&1]:-1,lost?T[flight.cell&1]:-1);
+ if(!W)return;if(lost){gl.uniform3f(p.u('uBend'),0,0,0);return}
+ if(S.wall===3){gl.uniform4fv(p.u('uJ[0]'),track(T).data);gl.uniform2i(p.u('uEnd'),T[0],T[1]);gl.uniform1i(p.u('uCell'),flight?flight.cell:0);
+  gl.uniform1f(p.u('uSpan'),TRACK/Math.max(1,Math.round(TRACK/S.span)));gl.uniform3f(p.u('uBend'),0,0,0);return}
  const[A,B]=W.planes;gl.uniform2i(p.u('uEnd'),T[0],T[1]);gl.uniform4f(p.u('uM0'),...A.n,A.d);gl.uniform4f(p.u('uM1'),...B.n,B.d);
  gl.uniform1i(p.u('uCell'),flight?flight.cell:0);
  // im Ring geht die Farbfolge ohne Naht auf: ganze Zahl von Regenbogen je Umlauf
@@ -1680,7 +1702,7 @@ function startDive(){const c=camera(),n=solid.P[c.face].n,fc=V3.add(center,V3.mu
  $('ring').hidden=true;document.body.classList.add('diving');calm()}
 function enter(){const c=anim.to,P=solid.P[c.face];
  flight={p:V3.add(P.c,V3.mul(P.n,-.0004/rad)),r:c.r,u:c.u,f:c.f,speed:.35,spin:0,age:0};
- flight.cell=0;flight.tunnel=tunnelStrength(c.face)?[c.face,partner(c.face)]:tunnelFor(c.f);
+ flight.cell=0;flight.lost=false;flight.tunnel=tunnelStrength(c.face)?[c.face,partner(c.face)]:tunnelFor(c.f);
  anim=null;clearTrail();if(!hinted.flight){hinted.flight=true;hud(5)}}
 function hud(sec){const h=$('hud');h.hidden=false;clearTimeout(h.t);h.t=setTimeout(()=>h.hidden=true,sec*1000)}
 const hudText=()=>{}; // im Flug bleiben Zahlen und Worte aus dem Bild
@@ -1696,14 +1718,21 @@ function throttle(dv,dw){const F=flight;F.speed=Math.max(-20,Math.min(20,F.speed
 function fly(dt){const F=flight;F.age+=dt;
  if(F.spin){const w=F.spin*dt,r=F.r,u=F.u;F.r=V3.add(V3.mul(r,Math.cos(w)),V3.mul(u,Math.sin(w)));F.u=V3.add(V3.mul(u,Math.cos(w)),V3.mul(r,-Math.sin(w)))}
  let rest=Math.abs(F.speed)*dt/rad,sg=Math.sign(F.speed)||1;
- const T=S.wall&&F.tunnel,W=T&&wedge(T),faces=W?solid.P.map((P,i)=>i===T[0]?W.planes[0]:i===T[1]?W.planes[1]:P):solid.P;
- for(let k=0;k<40&&rest>1e-9;k++){const v=V3.mul(F.f,sg);let t=1e9,h=null;
+ const T=S.wall&&F.tunnel,W=T&&wedge(T),Y=W&&S.wall===3?track(T):null;if(!Y)F.lost=false;
+ if(Y&&!F.lost)rest*=pace3(F.cell);
+ for(let k=0;k<40&&rest>1e-9;k++){
+  // Spiegel dieses Abteils: beim Ring fest, auf der Strecke je Fuge, abseits davon die Flächen selbst
+  const odd=F.cell&1,M=!W||F.lost?null:Y?[jointAt(Y,F.cell+odd),jointAt(Y,F.cell+1-odd)]:W.planes,
+   faces=M?solid.P.map((P,i)=>i===T[0]?M[0]:i===T[1]?M[1]:P):solid.P;const v=V3.mul(F.f,sg);let t=1e9,h=null;
   for(const P of faces){const den=V3.dot(P.n,v);if(den>1e-9){const x=(P.d-.0004/rad-V3.dot(P.n,F.p))/den;if(x<t){t=x;h=P}}}
   t=Math.max(0,t);if(!h||t>=rest){F.p=V3.add(F.p,V3.mul(v,rest));break}
   F.p=V3.add(F.p,V3.mul(v,t));rest-=t;
   // der Flug spiegelt genau wie das Licht (siehe bounceDir im Shader)
-  let N=W?h.n:V3.norm(V3.add(h.n,[S.kx*BEND,S.ky*BEND,S.kz*BEND]));
-  const mir=W?W.planes.indexOf(h):-1;if(V3.dot(v,h.n)-2*V3.dot(v,N)*V3.dot(N,h.n)>=-1e-4)N=h.n;
+  let N=W||F.lost?h.n:V3.norm(V3.add(h.n,[S.kx*BEND,S.ky*BEND,S.kz*BEND]));
+  const mir=M?M.indexOf(h):-1;
+  if(Y){if(M&&mir<0)F.lost=true; // Wand berührt: Strecke verlassen
+   // zurück: möglichst gerade durch das orange Tor
+   else if(F.lost&&h===solid.P[T[(F.cell+1)&1]]&&Math.abs(V3.dot(v,h.n))>.9){F.lost=false;F.cell++}}if(V3.dot(v,h.n)-2*V3.dot(v,N)*V3.dot(N,h.n)>=-1e-4)N=h.n;
   const m=x=>V3.sub(x,V3.mul(N,2*V3.dot(x,N)));F.r=m(F.r);F.u=m(F.u);F.f=m(F.f);if(mir>=0)F.cell+=(mir?1:-1)*(F.cell&1?-1:1)}
  F.f=V3.norm(F.f);F.r=V3.norm(V3.sub(F.r,V3.mul(F.f,V3.dot(F.r,F.f))));F.u=V3.norm(V3.sub(V3.sub(F.u,V3.mul(F.f,V3.dot(F.u,F.f))),V3.mul(F.r,V3.dot(F.u,F.r))))}
 function frameState(dt){
@@ -1968,7 +1997,7 @@ function cleanPreset(d){
   else if(k==='frame')o.S[k]=num(v,0,200,def);else if(k==='idx')o.S[k]=Math.round(num(v,0,1e4,0));
   else{if(k==='reach'&&!d.v&&typeof v==='number')v+=3;const r=LOG[k]||[+$(k).min,+$(k).max];o.S[k]=num(v,r[0],r[1],def);if(['m','n','reach','pal','spiral','bounce'].includes(k))o.S[k]=Math.round(o.S[k])}}
  if(known<3)return null;
- for(const k of CODE_MORE){const[lo,hi]={mark:[0,1],wall:[0,2],span:[2,64]}[k]||[-100,100];o.S[k]=Math.round(num(d.S[k],lo,hi,FACTORY.S[k]))}
+ for(const k of CODE_MORE){const[lo,hi]={mark:[0,1],wall:[0,3],span:[2,64]}[k]||[-100,100];o.S[k]=Math.round(num(d.S[k],lo,hi,FACTORY.S[k]))}
  const f=FAM[o.S.fam];if(!f.mn)o.S.idx=Math.min(o.S.idx,f.count-1);
  for(const k of CODE_VOL)o.vol[k]=num(d.vol?.[k],0,1.5,o.vol[k]);o.hall=num(d.hall,0,2.5,o.hall);return o}
 // Sucht den Code in beliebigem Text (ganze Nachricht, Zeilenumbrüche) oder liest das alte Textformat

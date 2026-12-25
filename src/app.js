@@ -154,11 +154,27 @@ function wedge(T){const key=[solid.name,T,S.kx,S.ky,S.kz].join();if(key===wedgeK
  const planes=T.map(i=>{if(!m)return{n:solid.P[i].n,d:solid.P[i].d};const n=V3.norm(V3.add(solid.P[i].n,V3.mul(w,h/mag)));
   return{n,d:Math.min(...solid.f[i].map(v=>V3.dot(n,solid.v[v])))}});
  wedgeKey=key;return wedgeVal={of:solid,m,planes}}
+// Strecke: an jeder Fuge eine eigene Kippung, mal nach links oder rechts, mal auf oder ab (48 Fugen, dann von vorn)
+const TRACK=48,bendAt=j=>{const k=2*Math.PI*(((j%TRACK)+TRACK)%TRACK)/TRACK;return[.034*Math.sin(2*k),.034*Math.sin(3*k+1)]};
+let trackKey='',trackVal=null;
+function track(T){const key=solid.name+T;if(key===trackKey&&trackVal.of===solid)return trackVal;
+ const a=solid.P[T[0]].n,e1=V3.norm(V3.cross(a,Math.abs(a[1])<.9?[0,1,0]:[1,0,0])),e2=V3.cross(a,e1);
+ const joints=[...Array(TRACK).keys()].map(j=>{const[x,y]=bendAt(j),i=T[j&1],n=V3.norm(V3.add(solid.P[i].n,V3.add(V3.mul(e1,Math.tan(x)),V3.mul(e2,Math.tan(y)))));
+  return{n,d:Math.min(...solid.f[i].map(v=>V3.dot(n,solid.v[v])))}});
+ trackKey=key;return trackVal={of:solid,joints,data:new Float32Array(joints.flatMap(p=>[...p.n,p.d]))}}
+const jointAt=(Y,j)=>Y.joints[((j%TRACK)+TRACK)%TRACK];
+// bergauf langsamer, bergab schneller
+const pace3=cell=>1-.45*bendAt(cell)[1]/.034;
 let view0=[0,0,1],ringText='';
-function ringInfo(W){const t=!S.wall?'':!W?'Dieser Körper hat keinen Tunnel.':W.m?`Ring aus ${2*W.m} Abteilen, Winkel ${(180/W.m).toFixed(2).replace('.',',')}°`:'Gerade Röhre';
+function ringInfo(W){const t=!S.wall?'':!W?'Dieser Körper hat keinen Tunnel.':S.wall===3?`Strecke aus ${TRACK} Abteilen, dann von vorn`:W.m?`Ring aus ${2*W.m} Abteilen, Winkel ${(180/W.m).toFixed(2).replace('.',',')}°`:'Gerade Röhre';
  if(t!==ringText){ringText=t;$('ringInfo').textContent=t}}
 function wallUniforms(p){const T=S.wall?(flight?flight.tunnel:tunnelFor(view0)):null,W=T&&wedge(T);ringInfo(W);
- gl.uniform1i(p.u('uWall'),W?S.wall:0);if(!W)return;
+ const lost=!!(T&&S.wall===3&&flight&&flight.lost);
+ // abseits der Strecke spiegelt wieder alles; die Tore zurück leuchten
+ gl.uniform1i(p.u('uWall'),W&&!lost?S.wall:0);gl.uniform2i(p.u('uGate'),lost?T[(flight.cell+1)&1]:-1,lost?T[flight.cell&1]:-1);
+ if(!W)return;if(lost){gl.uniform3f(p.u('uBend'),0,0,0);return}
+ if(S.wall===3){gl.uniform4fv(p.u('uJ[0]'),track(T).data);gl.uniform2i(p.u('uEnd'),T[0],T[1]);gl.uniform1i(p.u('uCell'),flight?flight.cell:0);
+  gl.uniform1f(p.u('uSpan'),TRACK/Math.max(1,Math.round(TRACK/S.span)));gl.uniform3f(p.u('uBend'),0,0,0);return}
  const[A,B]=W.planes;gl.uniform2i(p.u('uEnd'),T[0],T[1]);gl.uniform4f(p.u('uM0'),...A.n,A.d);gl.uniform4f(p.u('uM1'),...B.n,B.d);
  gl.uniform1i(p.u('uCell'),flight?flight.cell:0);
  // im Ring geht die Farbfolge ohne Naht auf: ganze Zahl von Regenbogen je Umlauf
