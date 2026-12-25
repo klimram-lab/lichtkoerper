@@ -4,7 +4,7 @@ const FAM=families(DATA);
 // Werks-Presets. FACTORY ist Werk 1 und liefert auch die Startwerte für neue Besucher.
 const FACTORY2={"v":2,"S":{"fam":"johnson","idx":45,"m":5,"n":1,"size":5.55,"frame":15,"led":2.2416,"bright":6.0504,"glow":237,"refl":83,"az":-1.3459,"dist":13.8,"eye":13.85,"pitch":0.093943,"col":7,"hue":0.55,"dash":1.48,"rule":2,"reach":7,"spiral":32,"speed":0.45,"dir":1,"trail":76,"pal":4,"fmode":3,"fstr":27,"fshift":0,"kick":43,"drift":0,"bpm":0,"brake":0,"room":300,"amb":"wandel","scene":2,"ped":-1,"birds":true,"people":true,"bounce":43,"wave":1,"tint":0},"vol":{"birds":0.15,"stream":0.1,"waves":0.15,"rain":0.35},"hall":2.5};
 const FACTORY3={"S":{"fam":"antiprisma","idx":0,"m":5,"n":1,"size":10,"frame":150,"led":0.05,"bright":78.67255659599972,"glow":47,"refl":89,"az":2.1227013715982257,"dist":15.8,"eye":4.148216219051032,"pitch":0,"col":7,"hue":0.55,"dash":16.692485217612376,"rule":0,"reach":3,"spiral":50,"speed":1.6,"dir":0,"trail":41,"pal":4,"fmode":5,"fstr":46,"fshift":67,"kick":37,"drift":100,"bpm":32,"brake":26,"room":103.07,"amb":"kuehl","scene":4,"ped":5,"birds":true,"people":true,"bounce":37,"wave":0,"tint":-65},"v":2,"vol":{"birds":0.05,"stream":0.6,"waves":0,"rain":0.05},"hall":1.75};
-const FACTORY={v:2,S:{fam:'johnson',idx:41,m:5,n:1,size:2.95,frame:40,led:98.53,bright:.687,glow:61,refl:47,az:.997,dist:7.069,eye:1.352,pitch:0,
+const FACTORY={v:2,S:{kx:0,ky:0,kz:0,mark:0,fam:'johnson',idx:41,m:5,n:1,size:2.95,frame:40,led:98.53,bright:.687,glow:61,refl:47,az:.997,dist:7.069,eye:1.352,pitch:0,
  col:3,hue:.55,dash:1.48,rule:1,reach:0,spiral:0,speed:.2,dir:-1,trail:89,pal:4,fmode:8,fstr:100,fshift:15,kick:45,drift:20,bpm:14,brake:60,
  room:300,amb:'wandel',scene:2,ped:-1,birds:false,people:true,bounce:11,wave:1,tint:-100},vol:{birds:.15,stream:.1,waves:.15,rain:.35},hall:2.5};
 const FACTORY4={"v":2,"S":{"fam":"johnson","idx":91,"m":5,"n":1,"size":10,"frame":150,"led":9.9,"bright":27.91,"glow":113,"refl":73,"az":11.3215,"dist":7.23,"eye":2.941,"pitch":0,"col":6,"hue":0.55,"dash":1.478,"rule":2,"reach":1,"spiral":35,"speed":3.65,"dir":0,"trail":65,"pal":4,"fmode":2,"fstr":45,"fshift":10,"kick":55,"drift":35,"bpm":118,"brake":95,"room":103.07,"amb":"kuehl","scene":0,"ped":8,"birds":true,"people":true,"bounce":33,"wave":0,"tint":85},"vol":{"birds":0.05,"stream":0.6,"waves":0,"rain":0.05},"hall":1.75};
@@ -15,6 +15,7 @@ const half=()=>S.scene?[0,30,14,14,16][S.scene]:S.room/2;
 const ceil=()=>S.scene?14:roomHeight(S.room);
 // ── Einstellungen merken (bleiben auch nach einer neuen Version) ───
 const STORE='lichtkoerper2';
+const BEND=.0005; // Regler ±100 entspricht rund 3° Kippung
 const REACH=[.05,.1,.15,.25,.5,1,1.5,2,3,4,5,6,8,10,12];
 const snapshot=()=>{return{S:{...S},v:2,vol:Sound.vol,hall:Sound.hall}};
 function restore(d){if(!d||!d.S)return;if(!d.v&&typeof d.S.reach==='number')d={...d,S:{...d.S,reach:d.S.reach+3}};for(const k in d.S)if(k in S&&typeof d.S[k]===typeof S[k])S[k]=d.S[k];Object.assign(Sound.vol,d.vol||{});if(d.hall!=null)Sound.hall=d.hall}
@@ -56,6 +57,12 @@ function tex(unit,w,h,internal,format,data){const t=gl.createTexture();gl.active
 let textures=[];const vao=gl.createVertexArray(),vbo=gl.createBuffer(),empty=gl.createVertexArray();
 
 // ── 4b: Körper laden und auf die Grafikkarte bringen ───────────────
+// Ein Tunnel entsteht, wo sich zwei parallele Flächen gegenüber liegen. Stärke nach Seitenzahl.
+const TUNNEL={4:.35,5:.6,6:.72,7:.8,8:.88};
+let opposite=null;
+function tunnelStrength(i){const s=solid.f[i].length;if(s<4)return 0;
+ if(!opposite||opposite.of!==solid){const key=n=>n.map(x=>Math.round(x*2000)||0).join();opposite={of:solid,set:new Set(solid.P.map(p=>key(p.n))),key}}
+ return opposite.set.has(opposite.key(solid.P[i].n.map(x=>-x)))?TUNNEL[s]||1:0}
 function buildSolid(){
  const f=FAM[S.fam];
  solid=finalize(f.mn?f.make(S.m,S.n):f.make(Math.min(S.idx,f.count-1)));
@@ -63,7 +70,7 @@ function buildSolid(){
  const F=solid.f.length;let E=0;solid.f.forEach(x=>E+=x.length);
  const rows=n=>Math.max(1,Math.ceil(n/1024));
  const fd=new Float32Array(1024*rows(F*2)*4),ed=new Float32Array(1024*rows(E*5)*4),tri=[];
- let e=0;solid.f.forEach((face,i)=>{const P=solid.P[i];fd.set([...P.n,P.d,e,face.length],i*8);
+ let e=0;solid.f.forEach((face,i)=>{const P=solid.P[i];fd.set([...P.n,P.d,e,face.length,tunnelStrength(i)],i*8);
   face.forEach((vi,j)=>{const a=solid.v[vi],b=solid.v[face[(j+1)%face.length]];
    const cone=V3.norm(V3.cross(a,b)),m=V3.norm(V3.cross(P.n,V3.sub(b,a)));
    const d=V3.sub(b,a),L=V3.len(d),t=V3.mul(d,2/(L*L));
@@ -136,7 +143,7 @@ function smallest(){return solid.small||(solid.small=Math.min(...solid.f.map((f,
 function inner(p,c){gl.uniform1i(p.u('uFace'),0);gl.uniform1i(p.u('uEdge'),1);gl.uniform1i(p.u('uGuess'),2);
  const small=smallest(),B=Math.min(S.frame/1000/rad,small*.3),W=Math.min(S.led/2000/rad,small*1.05);
  gl.uniform1f(p.u('uB'),B);gl.uniform1f(p.u('uW'),W);gl.uniform1f(p.u('uPix'),2*tans()[1]/cv.height*.7);
- gl.uniform1f(p.u('uRefl'),S.refl/100);gl.uniform1f(p.u('uTint'),S.tint/100);gl.uniform1i(p.u('uBounce'),Math.min(S.bounce,Math.round(cap)));
+ gl.uniform1f(p.u('uRefl'),S.refl/100);gl.uniform1f(p.u('uTint'),S.tint/100);gl.uniform3f(p.u('uBend'),S.kx*BEND,S.ky*BEND,S.kz*BEND);gl.uniform1i(p.u('uMark'),S.mark);gl.uniform1i(p.u('uBounce'),Math.min(S.bounce,Math.round(cap)));
  gl.uniform1f(p.u('uCut'),lite?.03:.015);gl.uniform1f(p.u('uBright'),S.bright);gl.uniform1f(p.u('uGlow'),S.glow/100);}
 function render(c,inside,open){scene(c,inside,open);master(inside)}
 // Masterfilter: das fertige Bild speist einen Rückkopplungspuffer (bewegt sich weiter, verblasst langsam),

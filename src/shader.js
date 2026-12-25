@@ -43,8 +43,13 @@ vec3 ledRoom(){return uColMode==1?mix(vec3(1),hsv(uHue),.7)*.8:vec3(.75,.8,.85);
 // ── 2b: Spiegelinneres (Strahlverfolgung im konvexen Körper) ───────
 const INNER=`
 uniform sampler2D uFace,uEdge,uGuess;
-uniform float uTint; uniform float uW,uB,uPix,uRefl,uBright,uGlow; uniform int uBounce; uniform float uCut;
+uniform vec3 uBend; uniform int uMark; uniform float uTint; uniform float uW,uB,uPix,uRefl,uBright,uGlow; uniform int uBounce; uniform float uCut;
 vec4 tx(sampler2D s,int i){return texelFetch(s,ivec2(i&1023,i>>10),0);}
+// Krümmung: Die Flächen bleiben, wo sie sind, nur gespiegelt wird minimal gekippt. Gegenüber liegende
+// Spiegel sind dadurch nicht mehr parallel. Würde der Strahl hinausführen, gilt die gerade Spiegelung.
+vec3 bounceDir(vec3 v,vec3 n){vec3 w=reflect(v,normalize(n+uBend));return dot(w,n)<-1e-4?w:reflect(v,n);}
+// Tunnel: je mehr Seiten die Fläche hat, desto satter die Farbe (0 bei Dreiecken und ohne Gegenfläche)
+vec3 markCol(float s){return mix(vec3(.35),vec3(.0,1.,.55),s);}
 int guess(vec3 d){vec3 a=abs(d);int s;vec2 uv;
  if(a.x>=a.y&&a.x>=a.z){s=d.x>0.?0:1;uv=d.yz/a.x;}else if(a.y>=a.z){s=d.y>0.?2:3;uv=d.xz/a.y;}else{s=d.z>0.?4:5;uv=d.xy/a.z;}
  ivec2 p=ivec2(clamp((uv*.5+.5)*64.,0.,63.));return int(texelFetch(uGuess,ivec2(s*64+p.x,p.y),0).r+.5);}
@@ -102,11 +107,13 @@ vec3 traceInner(vec3 p,vec3 v,float len){
   float we=max(uW,fp*.55),part=uW/we;
   float cov=clamp((we-e)/max(fp,1e-6)+.5,0.,1.);
   vec3 lc=dashes(q,edge,fp);
+  float mk=uMark>0?tx(uFace,f*2+1).z:0.;
+  if(mk>0.){lc=mix(lc,markCol(mk)*max(lc.r,max(lc.g,lc.b))*1.3,mk);col+=thr*markCol(mk)*mk*.022;}
   col+=thr*lc*uBright*(cov*part+uGlow*.16*exp(-e/(uW*3.+.004+max(uGlow-1.,0.)*.011)));
   // Verlust je Spiegelung, leicht grünlich-kühl (Glas + Metallschicht)
   thr*=(1.-cov*part)*uRefl*mix(vec3(.91,.985,.975),uTint>0.?vec3(1.,.90,.70):vec3(.70,.90,1.),abs(uTint));
   if(max(thr.r,max(thr.g,thr.b))<uCut)break;
-  v=reflect(v,pl.xyz);p=q;}
+  v=bounceDir(v,pl.xyz);p=q;}
  return col;}
 `;
 
@@ -151,6 +158,7 @@ void main(){
  if(inFrame<.999){float fr=.06+.94*pow(1.-abs(dot(v,n)),5.);
    fr=mix(fr,.06,uOpen);glass=traceInner(vP,v,len)*(1.-fr)*.92+env*fr*.6*(1.-uOpen);}
  vec3 c=mix(glass,frame,inFrame);
+ float mk=uMark>0?tx(uFace,vF*2+1).z:0.;c+=markCol(mk)*mk*.06*(1.-inFrame)*(1.-uOpen); // Eingänge von außen erkennen
  gl_FragDepth=depthOf(dot(wp-uCam,uBas[2]));o=vec4(tone(c),1);}`;
 
 // Spiegelbild des Lichtkörpers in Politur, nassem Sand und Regenwasser (Kraft liegt im Alpha des Raums)

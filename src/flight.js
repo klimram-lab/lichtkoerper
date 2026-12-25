@@ -54,7 +54,10 @@ function fly(dt){const F=flight;F.age+=dt;
  for(let k=0;k<40&&rest>1e-9;k++){const v=V3.mul(F.f,sg);let t=1e9,h=null;
   for(const P of solid.P){const den=V3.dot(P.n,v);if(den>1e-9){const x=(P.d-.0004/rad-V3.dot(P.n,F.p))/den;if(x<t){t=x;h=P}}}
   t=Math.max(0,t);if(!h||t>=rest){F.p=V3.add(F.p,V3.mul(v,rest));break}
-  F.p=V3.add(F.p,V3.mul(v,t));rest-=t;const m=x=>V3.sub(x,V3.mul(h.n,2*V3.dot(x,h.n)));F.r=m(F.r);F.u=m(F.u);F.f=m(F.f)}
+  F.p=V3.add(F.p,V3.mul(v,t));rest-=t;
+  // der Flug spiegelt genau wie das Licht (siehe bounceDir im Shader)
+  let N=V3.norm(V3.add(h.n,[S.kx*BEND,S.ky*BEND,S.kz*BEND]));if(V3.dot(v,h.n)-2*V3.dot(v,N)*V3.dot(N,h.n)>=-1e-4)N=h.n;
+  const m=x=>V3.sub(x,V3.mul(N,2*V3.dot(x,N)));F.r=m(F.r);F.u=m(F.u);F.f=m(F.f)}
  F.f=V3.norm(F.f);F.r=V3.norm(V3.sub(F.r,V3.mul(F.f,V3.dot(F.r,F.f))));F.u=V3.norm(V3.sub(V3.sub(F.u,V3.mul(F.f,V3.dot(F.u,F.f))),V3.mul(F.r,V3.dot(F.u,F.r))))}
 function frameState(dt){
  if(flight){fly(dt);return{cam:{pos:V3.add(center,V3.mul(flight.p,rad)),r:flight.r,u:flight.u,f:flight.f},inside:true}}
