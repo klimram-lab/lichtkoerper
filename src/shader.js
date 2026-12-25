@@ -43,15 +43,16 @@ vec3 ledRoom(){return uColMode==1?mix(vec3(1),hsv(uHue),.7)*.8:vec3(.75,.8,.85);
 // ── 2b: Spiegelinneres (Strahlverfolgung im konvexen Körper) ───────
 const INNER=`
 uniform sampler2D uFace,uEdge,uGuess;
-uniform vec3 uBend; uniform int uMark, uWall; uniform vec3 uAxis, uComp; uniform float uOdo, uSpan; uniform float uTint; uniform float uW,uB,uPix,uRefl,uBright,uGlow; uniform int uBounce; uniform float uCut;
+uniform vec3 uBend; uniform int uMark, uWall; uniform ivec2 uEnd; uniform vec4 uM0, uM1; uniform int uCell; uniform float uSpan; uniform float uTint; uniform float uW,uB,uPix,uRefl,uBright,uGlow; uniform int uBounce; uniform float uCut;
 vec4 tx(sampler2D s,int i){return texelFetch(s,ivec2(i&1023,i>>10),0);}
 // Krümmung: Die Flächen bleiben, wo sie sind, nur gespiegelt wird minimal gekippt. Gegenüber liegende
 // Spiegel sind dadurch nicht mehr parallel. Würde der Strahl hinausführen, gilt die gerade Spiegelung.
 vec3 bounceDir(vec3 v,vec3 n){vec3 w=reflect(v,normalize(n+uBend));return dot(w,n)<-1e-4?w:reflect(v,n);}
 // Tunnel: je mehr Seiten die Fläche hat, desto satter die Farbe (0 bei Dreiecken und ohne Gegenfläche)
 vec3 markCol(float s){return mix(vec3(.35),vec3(.0,1.,.55),s);}
-// Deckende Tunnelwände: Nur die beiden Endflächen (quer zur Achse) spiegeln, alles andere ist Wand.
-// s ist der Weg entlang eines Kompasses, der an jedem Spiegel mitgespiegelt wird; daraus die Farbfolge.
+// Deckende Tunnelwände: Nur die beiden Endspiegel uM0 und uM1 spiegeln, alles andere ist Wand. Für eine Kurve
+// sind sie wirklich gegeneinander gekippt (Keil), die Zelle liegt dabei ganz im Körper. Die Farbe folgt der
+// fortlaufenden Nummer des Abteils; bei Winkel 180°/m schließt sich der Ring nach 2m Abteilen exakt.
 vec3 wallCol(float s,vec3 v,vec3 n,float side){
  vec3 c=uWall==2?pow(hsv(s/uSpan),vec3(2.2)):markCol(side);
  return c*(.10+.16*abs(dot(v,n))+.12*max(dot(n,vec3(.33,.79,.52)),0.));}
@@ -65,7 +66,7 @@ int walk(vec3 q,int f){
   if(nxt<0.)return f;f=int(nxt);}
  return f;}
 float edgeDist(vec3 q,int f,out int edge){vec4 h=tx(uFace,f*2+1);int e0=int(h.x),n=int(h.y);float m=9.;edge=e0;
- for(int j=0;j<n;j++){vec4 e=tx(uEdge,(e0+j)*5+1);float d=dot(e.xyz,q)-e.w;if(d<m){m=d;edge=e0+j;}}return max(m,0.);}
+ for(int j=0;j<n;j++){vec4 e=tx(uEdge,(e0+j)*5+1);float d=dot(e.xyz,q)-e.w;if(d<m){m=d;edge=e0+j;}}return m;} // mit Vorzeichen: negativ außerhalb der Fläche
 // Strichlierung. uRule 0: je halbe Kante ganze Perioden. Sonst: Bogenlänge entlang geschlossener
 // Wege über die Knoten. Die Spirale verschiebt die Phase um ganze Umläufe um die Hochachse.
 float dashOne(float ph,float w,vec3 seed){
@@ -101,25 +102,34 @@ vec3 dashes(vec3 q,int edge,float fp){
  // zwei Wege auf derselben Kante: hell, wo genau einer leuchtet
  return A*(1.-min(max(B.r,max(B.g,B.b)),1.)*.85)+B*(1.-min(max(A.r,max(A.g,A.b)),1.)*.85);}
 vec3 traceInner(vec3 p,vec3 v,float len){
- vec3 col=vec3(0),thr=vec3(1),comp=uComp;float s=uOdo;
+ vec3 col=vec3(0),thr=vec3(1);int cell=uCell;
  for(int b=0;b<uBounce;b++){
   float pv=dot(p,v);float t=-pv+sqrt(max(pv*pv-dot(p,p)+1.0001,0.));
   vec3 q=p+v*t;int f=walk(q,guess(q));vec4 pl;
   for(int k=0;k<12;k++){pl=tx(uFace,f*2);float den=dot(pl.xyz,v);if(den<=1e-7)break;
    t=(pl.w-dot(pl.xyz,p))/den;q=p+v*t;int g=walk(q,f);if(g==f)break;f=g;}
-  pl=tx(uFace,f*2);len+=t;s+=dot(q-p,comp);
-  int edge;float e=edgeDist(q,f,edge);float fp=len*uPix/max(abs(dot(v,pl.xyz)),.25);
+  pl=tx(uFace,f*2);bool mir=false;
+  if(uWall>0){float d0=dot(uM0.xyz,v),d1=dot(uM1.xyz,v);
+   if(d0>1e-7){float t2=max((uM0.w-dot(uM0.xyz,p))/d0,0.);if(t2<=t+1e-5){t=t2;f=uEnd.x;pl=uM0;mir=true;}}
+   if(d1>1e-7){float t2=max((uM1.w-dot(uM1.xyz,p))/d1,0.);if(t2<=t+1e-5){t=t2;f=uEnd.y;pl=uM1;mir=true;}}
+   q=p+v*t;}
+  len+=t;
+  int edge;float e=edgeDist(q,f,edge);e=mir?abs(e):max(e,0.); // der gekippte Spiegel ragt über die Fläche hinaus
+  float fp=len*uPix/max(abs(dot(v,pl.xyz)),.25);
   float we=max(uW,fp*.55),part=uW/we;
   float cov=clamp((we-e)/max(fp,1e-6)+.5,0.,1.);
   vec3 lc=dashes(q,edge,fp);
   float mk=uMark>0?tx(uFace,f*2+1).z:0.;
   if(mk>0.){lc=mix(lc,markCol(mk)*max(lc.r,max(lc.g,lc.b))*1.3,mk);col+=thr*markCol(mk)*mk*.022;}
   col+=thr*lc*uBright*(cov*part+uGlow*.16*exp(-e/(uW*3.+.004+max(uGlow-1.,0.)*.011)));
-  if(uWall>0&&abs(dot(pl.xyz,uAxis))<.99){col+=sqrt(thr)*wallCol(s,v,pl.xyz,tx(uFace,f*2+1).z)*(1.-cov*part);break;}
+  int odd=cell&1;
+  if(uWall>0&&!mir){float a0=max(uM0.w-dot(uM0.xyz,q),0.),a1=max(uM1.w-dot(uM1.xyz,q),0.),x=a0/max(a0+a1,1e-6);
+   col+=sqrt(thr)*wallCol(float(cell)+(odd==0?x:1.-x),v,pl.xyz,tx(uFace,f*2+1).z)*(1.-cov*part);break;}
+  if(mir)cell+=(f==uEnd.y?1:-1)*(odd==0?1:-1);
   // Verlust je Spiegelung, leicht grünlich-kühl (Glas + Metallschicht)
   thr*=(1.-cov*part)*uRefl*mix(vec3(.91,.985,.975),uTint>0.?vec3(1.,.90,.70):vec3(.70,.90,1.),abs(uTint));
   if(max(thr.r,max(thr.g,thr.b))<uCut)break;
-  vec3 nv=bounceDir(v,pl.xyz),N=nv-v;if(dot(N,N)>1e-8)comp=reflect(comp,normalize(N));v=nv;p=q;}
+  v=bounceDir(v,pl.xyz);p=q;}
  return col;}
 `;
 
@@ -152,7 +162,7 @@ void main(){vec2 u=gl_FragCoord.xy/uRes;o=texture(uCol,u);gl_FragDepth=texture(u
 const FS_OBJ=(k,l)=>SCN(k,30,l)+LEDCOL+INNER+ROOM+TONE+`uniform float uOpen; in vec3 vP; flat in int vF; out vec4 o;
 void main(){
  vec3 cam=(uCam-uC)/uRad;vec3 v=normalize(vP-cam);vec4 pl=tx(uFace,vF*2);vec3 n=pl.xyz;
- int ed_;float e=edgeDist(vP,vF,ed_);float len=length(vP-cam);float fp=len*uPix;
+ int ed_;float e=max(edgeDist(vP,vF,ed_),0.);float len=length(vP-cam);float fp=len*uPix;
  vec3 wp=uC+vP*uRad,wr=reflect(v,n);float t;
  vec3 env;if(LITE)env=envLite(wr);else env=roomColor(wp,wr,t);
  // Gehäuse: mattschwarzes Profil mit Fase
@@ -175,7 +185,7 @@ void main(){vec3 C=vec3(uCam.x,-uCam.y,uCam.z),cam=(C-uC)/uRad,wp=uC+vP*uRad,v=n
  if(uScn==0){float row=floor(f.y/.17),x=floor(f.x/2.3+h21(vec2(row,3.)));float id=h21(vec2(row,x));k=vec2(h21(vec2(row,x+5.))-.5,(id-.5)*.6+(fract(f.y/.17)-.5)*.5)*.05;}
  else k=vec2(sin(f.x*7.+f.y*3.+uTime*.5),sin(f.y*8.-f.x*2.+uTime*.4))*.006;
  vec4 pl=tx(uFace,vF*2);vec3 v2=normalize(v+vec3(k.x,0,k.y));if(dot(v2,pl.xyz)>-.01)v2=v;
- int ed_;float e=edgeDist(vP,vF,ed_),fr=.06+.94*pow(1.-abs(dot(v,pl.xyz)),5.),len=length(vP-cam);
+ int ed_;float e=max(edgeDist(vP,vF,ed_),0.),fr=.06+.94*pow(1.-abs(dot(v,pl.xyz)),5.),len=length(vP-cam);
  vec3 c=traceInner(vP,v2,len)*(1.-fr)*smoothstep(uB-.004,uB+.004,e);
  o=vec4(tone(c*exp(-wp.y*.30)),1);}`;
 

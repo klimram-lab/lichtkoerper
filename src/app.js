@@ -140,13 +140,30 @@ function common(p,c){gl.useProgram(p);gl.uniform3fv(p.u('uCam'),c.pos);gl.unifor
 const lamp=()=>Math.max(.12,Math.min(2.6,.5*Math.log2(1+S.bright*Math.min(S.led,220)/20)));
 // kleinster Flächen-Inkreis: begrenzt Rahmen und Lichtstab bei vielen kleinen Flächen
 function smallest(){return solid.small||(solid.small=Math.min(...solid.f.map((f,i)=>Math.min(...f.map((v,j)=>{const a=solid.v[v],b=solid.v[f[(j+1)%f.length]],m=V3.norm(V3.cross(solid.P[i].n,V3.sub(b,a)));return Math.abs(V3.dot(m,V3.sub(solid.P[i].c,a)))})))))}
-// Tunnelachse: im Flug die beim Eintauchen gewählte, sonst das Flächenpaar, das am ehesten in Blickrichtung liegt
-function tunnelAxis(dir){let best=-1,a=null,d=1;solid.f.forEach((f,i)=>{if(!tunnelStrength(i))return;const P=solid.P[i],k=Math.abs(V3.dot(P.n,dir))+f.length*1e-4;if(k>best){best=k;a=P.n;d=P.d}});
- return a&&{n:a,len:2*d}}
-let view0=[0,0,1];
-function wallUniforms(p){if(!S.wall){gl.uniform1i(p.u('uWall'),0);gl.uniform3f(p.u('uComp'),0,0,0);return}
- const T=flight?flight.tunnel:tunnelAxis(view0);gl.uniform1i(p.u('uWall'),T?S.wall:0);if(!T)return;
- gl.uniform3fv(p.u('uAxis'),T.n);gl.uniform3fv(p.u('uComp'),flight?flight.comp:T.n);gl.uniform1f(p.u('uOdo'),flight?flight.odo:0);gl.uniform1f(p.u('uSpan'),T.len*S.span)}
+// Tunnel als Flächenpaar [Spiegel 0, Spiegel 1]; die Farbfolge zählt von 0 nach 1
+function partner(i){const n=solid.P[i].n;return solid.P.findIndex(P=>V3.dot(P.n,n)<-.9999)}
+// Das Paar, das am ehesten in Blickrichtung liegt: Spiegel 1 ist der ferne
+function tunnelFor(dir){let best=-1,at=-1;solid.f.forEach((f,i)=>{if(!tunnelStrength(i))return;const k=V3.dot(solid.P[i].n,dir)+f.length*1e-4;if(k>best){best=k;at=i}});
+ return at<0?null:[partner(at),at]}
+// Keil aus den beiden Endspiegeln. Die Kurve-Regler geben Richtung und ungefähren Winkel vor, gerastert wird
+// auf genau 180°/m (höchstens m=500, also 1000 Abteile). Die gekippten Ebenen schneiden nur nach innen.
+let wedgeKey='',wedgeVal=null;
+function wedge(T){const key=[solid.name,T,S.kx,S.ky,S.kz].join();if(key===wedgeKey&&wedgeVal.of===solid)return wedgeVal;
+ const a=solid.P[T[0]].n,k=[S.kx,S.ky,S.kz],w=V3.sub(k,V3.mul(a,V3.dot(k,a))),mag=V3.len(w);
+ const m=mag<1e-6?0:Math.max(2,Math.min(500,Math.round(Math.PI/(2*Math.atan(mag*BEND))))),h=m?Math.tan(Math.PI/m/2):0;
+ const planes=T.map(i=>{if(!m)return{n:solid.P[i].n,d:solid.P[i].d};const n=V3.norm(V3.add(solid.P[i].n,V3.mul(w,h/mag)));
+  return{n,d:Math.min(...solid.f[i].map(v=>V3.dot(n,solid.v[v])))}});
+ wedgeKey=key;return wedgeVal={of:solid,m,planes}}
+let view0=[0,0,1],ringText='';
+function ringInfo(W){const t=!S.wall?'':!W?'Dieser Körper hat keinen Tunnel.':W.m?`Ring aus ${2*W.m} Abteilen, Winkel ${(180/W.m).toFixed(2).replace('.',',')}°`:'Gerade Röhre';
+ if(t!==ringText){ringText=t;$('ringInfo').textContent=t}}
+function wallUniforms(p){const T=S.wall?(flight?flight.tunnel:tunnelFor(view0)):null,W=T&&wedge(T);ringInfo(W);
+ gl.uniform1i(p.u('uWall'),W?S.wall:0);if(!W)return;
+ const[A,B]=W.planes;gl.uniform2i(p.u('uEnd'),T[0],T[1]);gl.uniform4f(p.u('uM0'),...A.n,A.d);gl.uniform4f(p.u('uM1'),...B.n,B.d);
+ gl.uniform1i(p.u('uCell'),flight?flight.cell:0);
+ // im Ring geht die Farbfolge ohne Naht auf: ganze Zahl von Regenbogen je Umlauf
+ gl.uniform1f(p.u('uSpan'),W.m?2*W.m/Math.max(1,Math.round(2*W.m/S.span)):S.span);
+ gl.uniform3f(p.u('uBend'),0,0,0)} // die Kurve steckt jetzt in den Spiegeln selbst
 function inner(p,c){view0=c.f;gl.uniform1i(p.u('uFace'),0);gl.uniform1i(p.u('uEdge'),1);gl.uniform1i(p.u('uGuess'),2);
  const small=smallest(),B=Math.min(S.frame/1000/rad,small*.3),W=Math.min(S.led/2000/rad,small*1.05);
  gl.uniform1f(p.u('uB'),B);gl.uniform1f(p.u('uW'),W);gl.uniform1f(p.u('uPix'),2*tans()[1]/cv.height*.7);

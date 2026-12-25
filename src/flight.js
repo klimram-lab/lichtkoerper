@@ -35,8 +35,8 @@ function startDive(){const c=camera(),n=solid.P[c.face].n,fc=V3.add(center,V3.mu
  entryCam=c;anim={type:'dive',t:0,from:c,to:{...c,pos:V3.add(fc,V3.mul(n,.0015))}};
  $('ring').hidden=true;document.body.classList.add('diving');calm()}
 function enter(){const c=anim.to,P=solid.P[c.face];
- flight={p:V3.add(P.c,V3.mul(P.n,-.0004/rad)),r:c.r,u:c.u,f:c.f,speed:.35,spin:0,age:0,odo:0};
- flight.tunnel=tunnelAxis(P.n);if(flight.tunnel){const a=flight.tunnel.n;flight.comp=V3.mul(a,V3.dot(a,c.f)<0?-1:1)}else flight.comp=c.f;
+ flight={p:V3.add(P.c,V3.mul(P.n,-.0004/rad)),r:c.r,u:c.u,f:c.f,speed:.35,spin:0,age:0};
+ flight.cell=0;flight.tunnel=tunnelStrength(c.face)?[c.face,partner(c.face)]:tunnelFor(c.f);
  anim=null;clearTrail();if(!hinted.flight){hinted.flight=true;hud(5)}}
 function hud(sec){const h=$('hud');h.hidden=false;clearTimeout(h.t);h.t=setTimeout(()=>h.hidden=true,sec*1000)}
 const hudText=()=>{}; // im Flug bleiben Zahlen und Worte aus dem Bild
@@ -52,13 +52,15 @@ function throttle(dv,dw){const F=flight;F.speed=Math.max(-20,Math.min(20,F.speed
 function fly(dt){const F=flight;F.age+=dt;
  if(F.spin){const w=F.spin*dt,r=F.r,u=F.u;F.r=V3.add(V3.mul(r,Math.cos(w)),V3.mul(u,Math.sin(w)));F.u=V3.add(V3.mul(u,Math.cos(w)),V3.mul(r,-Math.sin(w)))}
  let rest=Math.abs(F.speed)*dt/rad,sg=Math.sign(F.speed)||1;
+ const T=S.wall&&F.tunnel,W=T&&wedge(T),faces=W?solid.P.map((P,i)=>i===T[0]?W.planes[0]:i===T[1]?W.planes[1]:P):solid.P;
  for(let k=0;k<40&&rest>1e-9;k++){const v=V3.mul(F.f,sg);let t=1e9,h=null;
-  for(const P of solid.P){const den=V3.dot(P.n,v);if(den>1e-9){const x=(P.d-.0004/rad-V3.dot(P.n,F.p))/den;if(x<t){t=x;h=P}}}
-  t=Math.max(0,t);if(!h||t>=rest){F.p=V3.add(F.p,V3.mul(v,rest));F.odo+=rest*V3.dot(v,F.comp||v);break}
-  F.p=V3.add(F.p,V3.mul(v,t));rest-=t;F.odo+=t*V3.dot(v,F.comp||v);
+  for(const P of faces){const den=V3.dot(P.n,v);if(den>1e-9){const x=(P.d-.0004/rad-V3.dot(P.n,F.p))/den;if(x<t){t=x;h=P}}}
+  t=Math.max(0,t);if(!h||t>=rest){F.p=V3.add(F.p,V3.mul(v,rest));break}
+  F.p=V3.add(F.p,V3.mul(v,t));rest-=t;
   // der Flug spiegelt genau wie das Licht (siehe bounceDir im Shader)
-  let N=V3.norm(V3.add(h.n,[S.kx*BEND,S.ky*BEND,S.kz*BEND]));if(V3.dot(v,h.n)-2*V3.dot(v,N)*V3.dot(N,h.n)>=-1e-4)N=h.n;
-  const m=x=>V3.sub(x,V3.mul(N,2*V3.dot(x,N)));F.r=m(F.r);F.u=m(F.u);F.f=m(F.f);if(F.comp)F.comp=m(F.comp)}
+  let N=W?h.n:V3.norm(V3.add(h.n,[S.kx*BEND,S.ky*BEND,S.kz*BEND]));
+  const mir=W?W.planes.indexOf(h):-1;if(V3.dot(v,h.n)-2*V3.dot(v,N)*V3.dot(N,h.n)>=-1e-4)N=h.n;
+  const m=x=>V3.sub(x,V3.mul(N,2*V3.dot(x,N)));F.r=m(F.r);F.u=m(F.u);F.f=m(F.f);if(mir>=0)F.cell+=(mir?1:-1)*(F.cell&1?-1:1)}
  F.f=V3.norm(F.f);F.r=V3.norm(V3.sub(F.r,V3.mul(F.f,V3.dot(F.r,F.f))));F.u=V3.norm(V3.sub(V3.sub(F.u,V3.mul(F.f,V3.dot(F.u,F.f))),V3.mul(F.r,V3.dot(F.u,F.r))))}
 function frameState(dt){
  if(flight){fly(dt);return{cam:{pos:V3.add(center,V3.mul(flight.p,rad)),r:flight.r,u:flight.u,f:flight.f},inside:true}}

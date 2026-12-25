@@ -1,5 +1,5 @@
 // Macht die App installierbar und offline nutzbar. Tonaufnahmen werden erst beim Einschalten geladen und dann behalten.
-const PREFIX='lichtkoerper-',CACHE=PREFIX+'dda4a7f1ce',SOUND=PREFIX+'ton';
+const PREFIX='lichtkoerper-',CACHE=PREFIX+'ae2181cdeb',SOUND=PREFIX+'ton';
 const CORE=['./','reverb-worklet.js','manifest.webmanifest','icon-192.png','icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(CORE)).then(()=>self.skipWaiting())));
 // Nur eigene Speicher aufräumen: Andere Apps derselben Adresse bleiben unberührt

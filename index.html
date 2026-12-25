@@ -39,6 +39,7 @@ small{color:var(--mut)}.warn{color:#ffb59c;margin-top:6px}
 #fs{position:fixed;right:10px;top:calc(max(8px,env(safe-area-inset-top)) + 38px);font-size:12px;padding:6px 10px;opacity:.8;z-index:5}
 #ring{transition:opacity .7s}.idle #ring{opacity:0}.idle,.idle #cv{cursor:none}
 #rowWaveCv[hidden]{display:none}
+#ringInfo{margin:2px 0 0;font-size:12px;opacity:.75;text-align:center}
 #presets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}.chip{display:inline-flex}.chip button{padding:5px 10px;font-size:13px}
 .chip button+button{border-radius:0 10px 10px 0;border-left:0;color:var(--mut)}.chip button:first-child:not(:last-child){border-radius:10px 0 0 10px}
 .acts{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.acts button{flex:1 1 auto;min-height:40px;padding:6px 10px;font-size:13px}
@@ -88,6 +89,7 @@ header,nav,#reset,#fs{transition:opacity .5s,visibility 0s}
  <label class="row">Tunnel zeigen<select id="mark"><option value="0">Aus</option><option value="1">Nach Seitenzahl färben</option></select><output></output></label>
  <label class="row">Tunnelwände<select id="wall"><option value="0">Spiegel</option><option value="1">Deckend, grün</option><option value="2">Deckend, Regenbogen</option></select><output></output></label>
  <label class="row">Farbfolge<input type="range" id="span" min="2" max="64" step="1"><output id="spanV"></output></label>
+ <p id="ringInfo" class="note"></p>
 </section>
 
 <section class="panel" id="pLight" hidden>
@@ -159,7 +161,7 @@ header,nav,#reset,#fs{transition:opacity .5s,visibility 0s}
  <li><b>Tippe auf den Körper</b>, dann in den Kreis: Du tauchst ein. Noch ein Tippen weckt dich wieder auf.</li>
  <li>Im Körper: <b>Zwei Finger auf oder zu</b> ändern das Tempo, <b>zwei Finger drehen</b> dreht das Bild. Zwei Finger auflegen hält die Drehung an.</li>
  <li>Nach ein paar Sekunden bleibt nur das Bild. <b>Tippe ganz oben oder ganz unten</b>, dann kommen Menü und Knöpfe zurück, auch mitten im Flug.</li>
- <li>Unter <b>Körper</b> kippen die drei Regler <b>Kurve</b> die Spiegel minimal, dann biegen sich die Tunnel. <b>Tunnel zeigen</b> färbt die Flächen mit Gegenfläche: je mehr Seiten, desto satter. <b>Tunnelwände</b> macht alles außer den beiden Endflächen eines Tunnels deckend, auf Wunsch mit Regenbogenfolge in Flugrichtung.</li>
+ <li>Unter <b>Körper</b> kippen die drei Regler <b>Kurve</b> die Spiegel minimal, dann biegen sich die Tunnel. <b>Tunnel zeigen</b> färbt die Flächen mit Gegenfläche: je mehr Seiten, desto satter. <b>Tunnelwände</b> macht alles außer den beiden Endflächen eines Tunnels deckend, auf Wunsch mit Regenbogenfolge in Flugrichtung. Bei deckenden Wänden werden die beiden Endspiegel für die Kurve wirklich gekippt, gerastert auf 180° ÷ m: Dann schließt sich der Gang nach 2m Abteilen zu einem exakten Ring.</li>
  <li>Unter <b>Körper, Licht und Raum</b> stellst du alles ein. Gefällt dir etwas, speichere es oder schick es mit „Preset teilen“ weiter.</li></ul>
  <h3>Frei zum Weiterdenken</h3>
  <p>Lichtkörper ist Open Source. Nimm die Ideen, verändere sie, bau etwas Eigenes daraus und gib es weiter. Und vor allem: Hab viel Spaß damit!</p>
@@ -1011,15 +1013,16 @@ vec3 ledRoom(){return uColMode==1?mix(vec3(1),hsv(uHue),.7)*.8:vec3(.75,.8,.85);
 // ── 2b: Spiegelinneres (Strahlverfolgung im konvexen Körper) ───────
 const INNER=`
 uniform sampler2D uFace,uEdge,uGuess;
-uniform vec3 uBend; uniform int uMark, uWall; uniform vec3 uAxis, uComp; uniform float uOdo, uSpan; uniform float uTint; uniform float uW,uB,uPix,uRefl,uBright,uGlow; uniform int uBounce; uniform float uCut;
+uniform vec3 uBend; uniform int uMark, uWall; uniform ivec2 uEnd; uniform vec4 uM0, uM1; uniform int uCell; uniform float uSpan; uniform float uTint; uniform float uW,uB,uPix,uRefl,uBright,uGlow; uniform int uBounce; uniform float uCut;
 vec4 tx(sampler2D s,int i){return texelFetch(s,ivec2(i&1023,i>>10),0);}
 // Krümmung: Die Flächen bleiben, wo sie sind, nur gespiegelt wird minimal gekippt. Gegenüber liegende
 // Spiegel sind dadurch nicht mehr parallel. Würde der Strahl hinausführen, gilt die gerade Spiegelung.
 vec3 bounceDir(vec3 v,vec3 n){vec3 w=reflect(v,normalize(n+uBend));return dot(w,n)<-1e-4?w:reflect(v,n);}
 // Tunnel: je mehr Seiten die Fläche hat, desto satter die Farbe (0 bei Dreiecken und ohne Gegenfläche)
 vec3 markCol(float s){return mix(vec3(.35),vec3(.0,1.,.55),s);}
-// Deckende Tunnelwände: Nur die beiden Endflächen (quer zur Achse) spiegeln, alles andere ist Wand.
-// s ist der Weg entlang eines Kompasses, der an jedem Spiegel mitgespiegelt wird; daraus die Farbfolge.
+// Deckende Tunnelwände: Nur die beiden Endspiegel uM0 und uM1 spiegeln, alles andere ist Wand. Für eine Kurve
+// sind sie wirklich gegeneinander gekippt (Keil), die Zelle liegt dabei ganz im Körper. Die Farbe folgt der
+// fortlaufenden Nummer des Abteils; bei Winkel 180°/m schließt sich der Ring nach 2m Abteilen exakt.
 vec3 wallCol(float s,vec3 v,vec3 n,float side){
  vec3 c=uWall==2?pow(hsv(s/uSpan),vec3(2.2)):markCol(side);
  return c*(.10+.16*abs(dot(v,n))+.12*max(dot(n,vec3(.33,.79,.52)),0.));}
@@ -1033,7 +1036,7 @@ int walk(vec3 q,int f){
   if(nxt<0.)return f;f=int(nxt);}
  return f;}
 float edgeDist(vec3 q,int f,out int edge){vec4 h=tx(uFace,f*2+1);int e0=int(h.x),n=int(h.y);float m=9.;edge=e0;
- for(int j=0;j<n;j++){vec4 e=tx(uEdge,(e0+j)*5+1);float d=dot(e.xyz,q)-e.w;if(d<m){m=d;edge=e0+j;}}return max(m,0.);}
+ for(int j=0;j<n;j++){vec4 e=tx(uEdge,(e0+j)*5+1);float d=dot(e.xyz,q)-e.w;if(d<m){m=d;edge=e0+j;}}return m;} // mit Vorzeichen: negativ außerhalb der Fläche
 // Strichlierung. uRule 0: je halbe Kante ganze Perioden. Sonst: Bogenlänge entlang geschlossener
 // Wege über die Knoten. Die Spirale verschiebt die Phase um ganze Umläufe um die Hochachse.
 float dashOne(float ph,float w,vec3 seed){
@@ -1069,25 +1072,34 @@ vec3 dashes(vec3 q,int edge,float fp){
  // zwei Wege auf derselben Kante: hell, wo genau einer leuchtet
  return A*(1.-min(max(B.r,max(B.g,B.b)),1.)*.85)+B*(1.-min(max(A.r,max(A.g,A.b)),1.)*.85);}
 vec3 traceInner(vec3 p,vec3 v,float len){
- vec3 col=vec3(0),thr=vec3(1),comp=uComp;float s=uOdo;
+ vec3 col=vec3(0),thr=vec3(1);int cell=uCell;
  for(int b=0;b<uBounce;b++){
   float pv=dot(p,v);float t=-pv+sqrt(max(pv*pv-dot(p,p)+1.0001,0.));
   vec3 q=p+v*t;int f=walk(q,guess(q));vec4 pl;
   for(int k=0;k<12;k++){pl=tx(uFace,f*2);float den=dot(pl.xyz,v);if(den<=1e-7)break;
    t=(pl.w-dot(pl.xyz,p))/den;q=p+v*t;int g=walk(q,f);if(g==f)break;f=g;}
-  pl=tx(uFace,f*2);len+=t;s+=dot(q-p,comp);
-  int edge;float e=edgeDist(q,f,edge);float fp=len*uPix/max(abs(dot(v,pl.xyz)),.25);
+  pl=tx(uFace,f*2);bool mir=false;
+  if(uWall>0){float d0=dot(uM0.xyz,v),d1=dot(uM1.xyz,v);
+   if(d0>1e-7){float t2=max((uM0.w-dot(uM0.xyz,p))/d0,0.);if(t2<=t+1e-5){t=t2;f=uEnd.x;pl=uM0;mir=true;}}
+   if(d1>1e-7){float t2=max((uM1.w-dot(uM1.xyz,p))/d1,0.);if(t2<=t+1e-5){t=t2;f=uEnd.y;pl=uM1;mir=true;}}
+   q=p+v*t;}
+  len+=t;
+  int edge;float e=edgeDist(q,f,edge);e=mir?abs(e):max(e,0.); // der gekippte Spiegel ragt über die Fläche hinaus
+  float fp=len*uPix/max(abs(dot(v,pl.xyz)),.25);
   float we=max(uW,fp*.55),part=uW/we;
   float cov=clamp((we-e)/max(fp,1e-6)+.5,0.,1.);
   vec3 lc=dashes(q,edge,fp);
   float mk=uMark>0?tx(uFace,f*2+1).z:0.;
   if(mk>0.){lc=mix(lc,markCol(mk)*max(lc.r,max(lc.g,lc.b))*1.3,mk);col+=thr*markCol(mk)*mk*.022;}
   col+=thr*lc*uBright*(cov*part+uGlow*.16*exp(-e/(uW*3.+.004+max(uGlow-1.,0.)*.011)));
-  if(uWall>0&&abs(dot(pl.xyz,uAxis))<.99){col+=sqrt(thr)*wallCol(s,v,pl.xyz,tx(uFace,f*2+1).z)*(1.-cov*part);break;}
+  int odd=cell&1;
+  if(uWall>0&&!mir){float a0=max(uM0.w-dot(uM0.xyz,q),0.),a1=max(uM1.w-dot(uM1.xyz,q),0.),x=a0/max(a0+a1,1e-6);
+   col+=sqrt(thr)*wallCol(float(cell)+(odd==0?x:1.-x),v,pl.xyz,tx(uFace,f*2+1).z)*(1.-cov*part);break;}
+  if(mir)cell+=(f==uEnd.y?1:-1)*(odd==0?1:-1);
   // Verlust je Spiegelung, leicht grünlich-kühl (Glas + Metallschicht)
   thr*=(1.-cov*part)*uRefl*mix(vec3(.91,.985,.975),uTint>0.?vec3(1.,.90,.70):vec3(.70,.90,1.),abs(uTint));
   if(max(thr.r,max(thr.g,thr.b))<uCut)break;
-  vec3 nv=bounceDir(v,pl.xyz),N=nv-v;if(dot(N,N)>1e-8)comp=reflect(comp,normalize(N));v=nv;p=q;}
+  v=bounceDir(v,pl.xyz);p=q;}
  return col;}
 `;
 
@@ -1120,7 +1132,7 @@ void main(){vec2 u=gl_FragCoord.xy/uRes;o=texture(uCol,u);gl_FragDepth=texture(u
 const FS_OBJ=(k,l)=>SCN(k,30,l)+LEDCOL+INNER+ROOM+TONE+`uniform float uOpen; in vec3 vP; flat in int vF; out vec4 o;
 void main(){
  vec3 cam=(uCam-uC)/uRad;vec3 v=normalize(vP-cam);vec4 pl=tx(uFace,vF*2);vec3 n=pl.xyz;
- int ed_;float e=edgeDist(vP,vF,ed_);float len=length(vP-cam);float fp=len*uPix;
+ int ed_;float e=max(edgeDist(vP,vF,ed_),0.);float len=length(vP-cam);float fp=len*uPix;
  vec3 wp=uC+vP*uRad,wr=reflect(v,n);float t;
  vec3 env;if(LITE)env=envLite(wr);else env=roomColor(wp,wr,t);
  // Gehäuse: mattschwarzes Profil mit Fase
@@ -1143,7 +1155,7 @@ void main(){vec3 C=vec3(uCam.x,-uCam.y,uCam.z),cam=(C-uC)/uRad,wp=uC+vP*uRad,v=n
  if(uScn==0){float row=floor(f.y/.17),x=floor(f.x/2.3+h21(vec2(row,3.)));float id=h21(vec2(row,x));k=vec2(h21(vec2(row,x+5.))-.5,(id-.5)*.6+(fract(f.y/.17)-.5)*.5)*.05;}
  else k=vec2(sin(f.x*7.+f.y*3.+uTime*.5),sin(f.y*8.-f.x*2.+uTime*.4))*.006;
  vec4 pl=tx(uFace,vF*2);vec3 v2=normalize(v+vec3(k.x,0,k.y));if(dot(v2,pl.xyz)>-.01)v2=v;
- int ed_;float e=edgeDist(vP,vF,ed_),fr=.06+.94*pow(1.-abs(dot(v,pl.xyz)),5.),len=length(vP-cam);
+ int ed_;float e=max(edgeDist(vP,vF,ed_),0.),fr=.06+.94*pow(1.-abs(dot(v,pl.xyz)),5.),len=length(vP-cam);
  vec3 c=traceInner(vP,v2,len)*(1.-fr)*smoothstep(uB-.004,uB+.004,e);
  o=vec4(tone(c*exp(-wp.y*.30)),1);}`;
 
@@ -1488,13 +1500,30 @@ function common(p,c){gl.useProgram(p);gl.uniform3fv(p.u('uCam'),c.pos);gl.unifor
 const lamp=()=>Math.max(.12,Math.min(2.6,.5*Math.log2(1+S.bright*Math.min(S.led,220)/20)));
 // kleinster Flächen-Inkreis: begrenzt Rahmen und Lichtstab bei vielen kleinen Flächen
 function smallest(){return solid.small||(solid.small=Math.min(...solid.f.map((f,i)=>Math.min(...f.map((v,j)=>{const a=solid.v[v],b=solid.v[f[(j+1)%f.length]],m=V3.norm(V3.cross(solid.P[i].n,V3.sub(b,a)));return Math.abs(V3.dot(m,V3.sub(solid.P[i].c,a)))})))))}
-// Tunnelachse: im Flug die beim Eintauchen gewählte, sonst das Flächenpaar, das am ehesten in Blickrichtung liegt
-function tunnelAxis(dir){let best=-1,a=null,d=1;solid.f.forEach((f,i)=>{if(!tunnelStrength(i))return;const P=solid.P[i],k=Math.abs(V3.dot(P.n,dir))+f.length*1e-4;if(k>best){best=k;a=P.n;d=P.d}});
- return a&&{n:a,len:2*d}}
-let view0=[0,0,1];
-function wallUniforms(p){if(!S.wall){gl.uniform1i(p.u('uWall'),0);gl.uniform3f(p.u('uComp'),0,0,0);return}
- const T=flight?flight.tunnel:tunnelAxis(view0);gl.uniform1i(p.u('uWall'),T?S.wall:0);if(!T)return;
- gl.uniform3fv(p.u('uAxis'),T.n);gl.uniform3fv(p.u('uComp'),flight?flight.comp:T.n);gl.uniform1f(p.u('uOdo'),flight?flight.odo:0);gl.uniform1f(p.u('uSpan'),T.len*S.span)}
+// Tunnel als Flächenpaar [Spiegel 0, Spiegel 1]; die Farbfolge zählt von 0 nach 1
+function partner(i){const n=solid.P[i].n;return solid.P.findIndex(P=>V3.dot(P.n,n)<-.9999)}
+// Das Paar, das am ehesten in Blickrichtung liegt: Spiegel 1 ist der ferne
+function tunnelFor(dir){let best=-1,at=-1;solid.f.forEach((f,i)=>{if(!tunnelStrength(i))return;const k=V3.dot(solid.P[i].n,dir)+f.length*1e-4;if(k>best){best=k;at=i}});
+ return at<0?null:[partner(at),at]}
+// Keil aus den beiden Endspiegeln. Die Kurve-Regler geben Richtung und ungefähren Winkel vor, gerastert wird
+// auf genau 180°/m (höchstens m=500, also 1000 Abteile). Die gekippten Ebenen schneiden nur nach innen.
+let wedgeKey='',wedgeVal=null;
+function wedge(T){const key=[solid.name,T,S.kx,S.ky,S.kz].join();if(key===wedgeKey&&wedgeVal.of===solid)return wedgeVal;
+ const a=solid.P[T[0]].n,k=[S.kx,S.ky,S.kz],w=V3.sub(k,V3.mul(a,V3.dot(k,a))),mag=V3.len(w);
+ const m=mag<1e-6?0:Math.max(2,Math.min(500,Math.round(Math.PI/(2*Math.atan(mag*BEND))))),h=m?Math.tan(Math.PI/m/2):0;
+ const planes=T.map(i=>{if(!m)return{n:solid.P[i].n,d:solid.P[i].d};const n=V3.norm(V3.add(solid.P[i].n,V3.mul(w,h/mag)));
+  return{n,d:Math.min(...solid.f[i].map(v=>V3.dot(n,solid.v[v])))}});
+ wedgeKey=key;return wedgeVal={of:solid,m,planes}}
+let view0=[0,0,1],ringText='';
+function ringInfo(W){const t=!S.wall?'':!W?'Dieser Körper hat keinen Tunnel.':W.m?`Ring aus ${2*W.m} Abteilen, Winkel ${(180/W.m).toFixed(2).replace('.',',')}°`:'Gerade Röhre';
+ if(t!==ringText){ringText=t;$('ringInfo').textContent=t}}
+function wallUniforms(p){const T=S.wall?(flight?flight.tunnel:tunnelFor(view0)):null,W=T&&wedge(T);ringInfo(W);
+ gl.uniform1i(p.u('uWall'),W?S.wall:0);if(!W)return;
+ const[A,B]=W.planes;gl.uniform2i(p.u('uEnd'),T[0],T[1]);gl.uniform4f(p.u('uM0'),...A.n,A.d);gl.uniform4f(p.u('uM1'),...B.n,B.d);
+ gl.uniform1i(p.u('uCell'),flight?flight.cell:0);
+ // im Ring geht die Farbfolge ohne Naht auf: ganze Zahl von Regenbogen je Umlauf
+ gl.uniform1f(p.u('uSpan'),W.m?2*W.m/Math.max(1,Math.round(2*W.m/S.span)):S.span);
+ gl.uniform3f(p.u('uBend'),0,0,0)} // die Kurve steckt jetzt in den Spiegeln selbst
 function inner(p,c){view0=c.f;gl.uniform1i(p.u('uFace'),0);gl.uniform1i(p.u('uEdge'),1);gl.uniform1i(p.u('uGuess'),2);
  const small=smallest(),B=Math.min(S.frame/1000/rad,small*.3),W=Math.min(S.led/2000/rad,small*1.05);
  gl.uniform1f(p.u('uB'),B);gl.uniform1f(p.u('uW'),W);gl.uniform1f(p.u('uPix'),2*tans()[1]/cv.height*.7);
@@ -1650,8 +1679,8 @@ function startDive(){const c=camera(),n=solid.P[c.face].n,fc=V3.add(center,V3.mu
  entryCam=c;anim={type:'dive',t:0,from:c,to:{...c,pos:V3.add(fc,V3.mul(n,.0015))}};
  $('ring').hidden=true;document.body.classList.add('diving');calm()}
 function enter(){const c=anim.to,P=solid.P[c.face];
- flight={p:V3.add(P.c,V3.mul(P.n,-.0004/rad)),r:c.r,u:c.u,f:c.f,speed:.35,spin:0,age:0,odo:0};
- flight.tunnel=tunnelAxis(P.n);if(flight.tunnel){const a=flight.tunnel.n;flight.comp=V3.mul(a,V3.dot(a,c.f)<0?-1:1)}else flight.comp=c.f;
+ flight={p:V3.add(P.c,V3.mul(P.n,-.0004/rad)),r:c.r,u:c.u,f:c.f,speed:.35,spin:0,age:0};
+ flight.cell=0;flight.tunnel=tunnelStrength(c.face)?[c.face,partner(c.face)]:tunnelFor(c.f);
  anim=null;clearTrail();if(!hinted.flight){hinted.flight=true;hud(5)}}
 function hud(sec){const h=$('hud');h.hidden=false;clearTimeout(h.t);h.t=setTimeout(()=>h.hidden=true,sec*1000)}
 const hudText=()=>{}; // im Flug bleiben Zahlen und Worte aus dem Bild
@@ -1667,13 +1696,15 @@ function throttle(dv,dw){const F=flight;F.speed=Math.max(-20,Math.min(20,F.speed
 function fly(dt){const F=flight;F.age+=dt;
  if(F.spin){const w=F.spin*dt,r=F.r,u=F.u;F.r=V3.add(V3.mul(r,Math.cos(w)),V3.mul(u,Math.sin(w)));F.u=V3.add(V3.mul(u,Math.cos(w)),V3.mul(r,-Math.sin(w)))}
  let rest=Math.abs(F.speed)*dt/rad,sg=Math.sign(F.speed)||1;
+ const T=S.wall&&F.tunnel,W=T&&wedge(T),faces=W?solid.P.map((P,i)=>i===T[0]?W.planes[0]:i===T[1]?W.planes[1]:P):solid.P;
  for(let k=0;k<40&&rest>1e-9;k++){const v=V3.mul(F.f,sg);let t=1e9,h=null;
-  for(const P of solid.P){const den=V3.dot(P.n,v);if(den>1e-9){const x=(P.d-.0004/rad-V3.dot(P.n,F.p))/den;if(x<t){t=x;h=P}}}
-  t=Math.max(0,t);if(!h||t>=rest){F.p=V3.add(F.p,V3.mul(v,rest));F.odo+=rest*V3.dot(v,F.comp||v);break}
-  F.p=V3.add(F.p,V3.mul(v,t));rest-=t;F.odo+=t*V3.dot(v,F.comp||v);
+  for(const P of faces){const den=V3.dot(P.n,v);if(den>1e-9){const x=(P.d-.0004/rad-V3.dot(P.n,F.p))/den;if(x<t){t=x;h=P}}}
+  t=Math.max(0,t);if(!h||t>=rest){F.p=V3.add(F.p,V3.mul(v,rest));break}
+  F.p=V3.add(F.p,V3.mul(v,t));rest-=t;
   // der Flug spiegelt genau wie das Licht (siehe bounceDir im Shader)
-  let N=V3.norm(V3.add(h.n,[S.kx*BEND,S.ky*BEND,S.kz*BEND]));if(V3.dot(v,h.n)-2*V3.dot(v,N)*V3.dot(N,h.n)>=-1e-4)N=h.n;
-  const m=x=>V3.sub(x,V3.mul(N,2*V3.dot(x,N)));F.r=m(F.r);F.u=m(F.u);F.f=m(F.f);if(F.comp)F.comp=m(F.comp)}
+  let N=W?h.n:V3.norm(V3.add(h.n,[S.kx*BEND,S.ky*BEND,S.kz*BEND]));
+  const mir=W?W.planes.indexOf(h):-1;if(V3.dot(v,h.n)-2*V3.dot(v,N)*V3.dot(N,h.n)>=-1e-4)N=h.n;
+  const m=x=>V3.sub(x,V3.mul(N,2*V3.dot(x,N)));F.r=m(F.r);F.u=m(F.u);F.f=m(F.f);if(mir>=0)F.cell+=(mir?1:-1)*(F.cell&1?-1:1)}
  F.f=V3.norm(F.f);F.r=V3.norm(V3.sub(F.r,V3.mul(F.f,V3.dot(F.r,F.f))));F.u=V3.norm(V3.sub(V3.sub(F.u,V3.mul(F.f,V3.dot(F.u,F.f))),V3.mul(F.r,V3.dot(F.u,F.r))))}
 function frameState(dt){
  if(flight){fly(dt);return{cam:{pos:V3.add(center,V3.mul(flight.p,rad)),r:flight.r,u:flight.u,f:flight.f},inside:true}}
